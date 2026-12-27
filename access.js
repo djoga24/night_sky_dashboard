@@ -44,7 +44,7 @@ const SpotAccess = (() => {
       const xy = area.coords.project(lat, lon)
       if (
         Math.hypot(xy.x, xy.y) > (area.limit ? area.limit * 1.02 : 4200) ||
-        /conservation forest|urban natural area|woodlot|cemetery|off.leash|dog park/i.test(
+        /urban natural area|cemetery|off.leash|dog park/i.test(
           name,
         )
       )
