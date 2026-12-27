@@ -823,16 +823,17 @@ const MoonSpots = (() => {
         Math.max(0, sight - view.blocked * 4) +
         treePoints(view) +
         10 * (dark ?? 0.2) +
-        10 * (rural ?? 0.15) +
+        2 * (rural ?? 0.15) +
         5 * clamp01(1 - dist / (area.limit || 10000))
       ranked.push({ ...p, dist, view, merit, moon, dark, rural })
     }
     return ranked
   }
-  // Rank by the integer printed on the card. Geography only breaks ties.
+  // Rank by the integer printed on the card. Prefer fewer clouds before comparing geography on tied scores.
   function compare(a, b) {
     return (
       (b.score ?? -1) - (a.score ?? -1) ||
+      (a.cloud ?? 101) - (b.cloud ?? 101) ||
       b.merit - a.merit ||
       a.dist - b.dist ||
       a.name.localeCompare(b.name)
