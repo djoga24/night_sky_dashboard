@@ -2,7 +2,7 @@
 
 Plan when and where to see the Moon and seven planets. Compare seven nights, point your compass and inspect a moving hourly cloud forecast. The dashboard starts in Barrhaven, Ottawa and supports worldwide city search, decimal coordinates, device location and map selection.
 
-[Open Night Sky Atlas](djoga24.github.io/night_sky_dashboard)
+[Open Night Sky Atlas](djoga24.github.io/night_sky_dashboard )
 
 ![Illustrative Milky Way panorama](night.webp)
 
