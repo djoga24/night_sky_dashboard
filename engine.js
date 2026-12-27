@@ -145,8 +145,7 @@ const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x))
 const overviewPlanets = ['Saturn', 'Neptune', 'Uranus']
 const isPlanet = () => overviewPlanets.includes(prefs.target)
 const sunLimit = (name) => (name === 'Neptune' || name === 'Uranus' ? -12 : -6)
-function quality(h) {
-  if (!Number.isFinite(h.cloud)) return null
+function qualityFactors(h) {
   const darkness = clamp((-h.sun - 3) / 15)
   const moonlight = h.light * Math.max(0, Math.sin(h.moon.altitude * rad))
   const sky = isPlanet()
@@ -165,9 +164,31 @@ function quality(h) {
   const dryness = Number.isFinite(h.humidity)
     ? clamp((100 - h.humidity) / 45)
     : 0.5
-  return Math.round(
-    100 * sky * clear * (0.75 + 0.15 * visibility + 0.1 * dryness),
-  )
+  return { sky, clear, air: 0.75 + 0.15 * visibility + 0.1 * dryness }
+}
+function quality(h) {
+  if (!Number.isFinite(h.cloud)) return null
+  const { sky, clear, air } = qualityFactors(h)
+  return Math.round(100 * sky * clear * air)
+}
+// Local hours can fall between UTC observations. The compact map cache
+// retains only the first timestamp, so use the hourly cadence for both forms.
+function forecastValue(hourly, field, t) {
+  const start = hourly?.time?.[0]
+  const values = hourly?.[field]
+  if (!Number.isFinite(start) || !values?.length) return null
+  const position = (t / 1000 - start) / 3600
+  const lo = Math.floor(position), hi = Math.ceil(position)
+  if (lo < 0 || hi >= values.length) return null
+  const percentage = field === 'cloud_cover' || field === 'relative_humidity_2m'
+  for (const i of [lo, hi]) {
+    if (hourly.time.length > 1 && hourly.time[i] !== start + i * 3600) return null
+    const value = values[i]
+    if (!Number.isFinite(value) || (percentage && (value < 0 || value > 100))) return null
+    if ((field === 'visibility' || field === 'wind_speed_10m') && value < 0) return null
+  }
+  const value = values[lo] + (values[hi] - values[lo]) * (position - lo)
+  return percentage ? Math.round(value) : Number(value.toFixed(2))
 }
 function sampleHour(t, obs, hourly) {
   let h = {
@@ -180,7 +201,6 @@ function sampleHour(t, obs, hourly) {
     h.planet = { name: prefs.target, ...horizontal(prefs.target, t, obs) }
   h.altitude = (h.planet || h.moon).altitude
   if (hourly?.time?.length) {
-    const k = Math.round((t / 1000 - hourly.time[0]) / 3600)
     for (let [key, col] of Object.entries({
       cloud: 'cloud_cover',
       temp: 'temperature_2m',
@@ -188,7 +208,7 @@ function sampleHour(t, obs, hourly) {
       wind: 'wind_speed_10m',
       vis: 'visibility',
     }))
-      h[key] = hourly[col]?.[k] ?? null
+      h[key] = forecastValue(hourly, col, t)
   }
   h.score = quality(h)
 
@@ -314,7 +334,11 @@ async function refresh(force = false) {
     buildNight(night, true)
     render()
   }
-  if (cached?.data?.time?.length && Date.now() - cached.ts < DAY) {
+  const valid = (data) =>
+    Array.isArray(data?.time) && Number.isFinite(data.time[0]) &&
+    Array.isArray(data.cloud_cover) && data.cloud_cover.length === data.time.length &&
+    data.cloud_cover.some(Number.isFinite)
+  if (valid(cached?.data) && Date.now() - cached.ts < DAY) {
     const recent = !force && Date.now() - cached.ts < 10 * 60000
     busy = !recent
     apply(cached.data, 'Cached', cached.ts)
@@ -325,7 +349,7 @@ async function refresh(force = false) {
   }
   try {
     const { hourly } = await getJSON(weatherURL(site))
-    if (id !== request || !hourly?.time?.length) return
+    if (id !== request || !valid(hourly)) return
     const ts = Date.now()
     save(key, { data: hourly, ts })
     busy = false
@@ -358,24 +382,19 @@ function cloudAt(values, cols, rows, u, v) {
   )
 }
 function cloudValues(results, t) {
-  return results.map(({ hourly }) => {
-    const i = Math.round((t / 1000 - hourly.time[0]) / 3600)
-    const v = hourly.cloud_cover[i]
-    return Number.isFinite(v) && v >= 0 && v <= 100 ? v : null
-  })
+  return results.map((row) => forecastValue(row?.hourly, 'cloud_cover', t))
 }
 
 const mainPlanets = ['Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn']
 function planetPoint(name, t, sun = horizontal('Sun', t).altitude) {
   const { altitude, azimuth } = horizontal(name, t)
-  const k = weather ? Math.round((t / 1000 - weather.time[0]) / 3600) : -1
   return {
     name,
     t,
     altitude,
     azimuth,
     sun,
-    cloud: weather?.cloud_cover?.[k] ?? null,
+    cloud: forecastValue(weather, 'cloud_cover', t),
     light:
       name === 'Moon' ? A.Illumination('Moon', new Date(t)).phase_fraction : 1,
   }
