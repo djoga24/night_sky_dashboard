@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="theme-color" content="#090b13" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Night Sky Atlas</title>
+    <meta
+      name="description"
+      content="Plan a night under the stars with local forecasts, a planet finder, lunar phases and hourly cloud maps."
+    />
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="leaflet.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="#overview"
+          ><img src="mark.svg" width="37" alt="" />Night Sky Atlas</a
+        >
+        <nav>
+          <a href="#overview">Overview</a><a href="#sky">Planets</a
+          ><a href="#map">Cloud map</a>
+        </nav>
+        <div class="tools">
+          <button id="loc" data-icon="map-pin">
+            <span></span><i data-icon="chevron-down"></i></button
+          ><button
+            id="settings"
+            aria-label="Display settings"
+            data-icon="sliders-horizontal"
+          ></button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="heading">
+        <h1>Tonight’s sky</h1>
+        <div
+          id="targetsBar"
+          role="group"
+          aria-label="Viewing target"
+          class="seg"
+        >
+          <button data-target="Stars" data-icon="sparkles">Stargazing</button
+          ><button data-target="Moon" data-icon="moon">Moon</button>
+          <button data-target="Saturn">Saturn</button>
+          <button data-target="Neptune">Neptune</button>
+          <button data-target="Uranus">Uranus</button>
+        </div>
+        <div
+          id="periods"
+          class="seg"
+          role="group"
+          aria-label="Recommend times"
+          hidden
+        >
+          <button data-period="all">All night</button
+          ><button data-period="evening">Before midnight</button
+          ><button data-period="morning">After midnight</button>
+        </div>
+        <div class="dateTools">
+          <button
+            id="prev"
+            aria-label="Previous night"
+            data-icon="chevron-left"
+          ></button
+          ><button id="date" data-icon="calendar-days"><span></span></button
+          ><button
+            id="next"
+            aria-label="Next night"
+            data-icon="chevron-right"
+          ></button>
+        </div>
+      </div>
+      <section id="overviewView">
+        <article class="hero">
+          <div class="heroText">
+            <div class="kicker">
+              <i data-icon="sparkles"></i>
+              <span id="targetLabel">Viewing quality</span>
+              <button
+                id="about"
+                aria-label="How the score works"
+                data-icon="info"
+              ></button>
+            </div>
+            <div class="rating">
+              <strong id="score">–</strong><span>/ 100</span
+              ><b id="grade">Loading</b>
+            </div>
+            <div id="summary"></div>
+            <button id="spot" hidden></button>
+            <button id="window" data-icon="clock-3"><span></span></button>
+          </div>
+          <button class="glass" id="at" data-icon="clock-3">
+            <span></span><i data-icon="chevron-down"></i>
+          </button>
+          <div id="metrics"></div>
+        </article>
+        <section
+          id="moonSpots"
+          class="panel"
+          aria-labelledby="spotHeading"
+          hidden
+        >
+          <div class="row pickTitle">
+            <h2 id="spotHeading">
+              <i data-icon="map-pin"></i>Top Moon viewing spots
+            </h2>
+            <small id="spotWhen"></small>
+          </div>
+          <div id="spotCards"></div>
+          <div class="spotNotice">
+            <span id="spotState" role="status"></span
+            ><button id="spotRetry" class="link" hidden>Retry</button>
+          </div>
+          <div class="pickNotes">
+            <span
+              >Use the street address for directions and the viewing pin to find
+              the spot. Check hours and access before leaving.</span
+            >
+            <details>
+              <summary>How we rank</summary>
+              <p>
+                Shown for a selected Moon score above 60. We compare distance,
+                street access, viewpoint type, the Moon’s height and direction,
+                and local forecasts. Where detailed map data is available, we
+                sample up to 180 m toward the Moon for water, open land, trees
+                and buildings. This assumes level ground and approximate
+                heights. It cannot verify terrain, every obstruction, closures
+                or public access.
+              </p>
+              <p>
+                Ottawa park addresses come from the
+                <a
+                  href="https://maps.ottawa.ca/arcgis/rest/services/Parks_Inventory/MapServer/24"
+                  target="_blank"
+                  rel="noopener"
+                  >City of Ottawa</a
+                >. Other sites and nearby landmarks use matching OpenStreetMap
+                addresses via Photon when available. Nearby intersections are
+                approximate access points. Check for legal stopping areas.
+                Distances are straight-line estimates. A missing forecast is
+                labelled and ranked lower. Mapped places come from
+                <a
+                  href="https://openfreemap.org/"
+                  target="_blank"
+                  rel="noopener"
+                  >OpenFreeMap</a
+                >
+                and
+                <a
+                  href="https://openmaptiles.org/"
+                  target="_blank"
+                  rel="noopener"
+                  >OpenMapTiles</a
+                >
+                using
+                <a
+                  href="https://www.openstreetmap.org/copyright"
+                  target="_blank"
+                  rel="noopener"
+                  >© OpenStreetMap contributors</a
+                >. Map requests use your selected area. Open-Meteo receives
+                candidate coordinates.
+              </p>
+            </details>
+          </div>
+          <small class="spotCredit"
+            >Contains information licensed under the
+            <a
+              href="https://ottawa.ca/en/city-hall/get-know-your-city/open-data/open-data-licence-version-20"
+              target="_blank"
+              rel="noopener"
+              >Open Government Licence – City of Ottawa</a
+            >. Map data ·
+            <a href="https://openfreemap.org/" target="_blank" rel="noopener"
+              >OpenFreeMap</a
+            >
+            ·
+            <a href="https://openmaptiles.org/" target="_blank" rel="noopener"
+              >OpenMapTiles</a
+            >
+            ·
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noopener"
+              >© OpenStreetMap contributors</a
+            ></small
+          >
+        </section>
+        <div class="grid">
+          <article class="panel forecast">
+            <div class="row">
+              <h2><i data-icon="chart-spline"></i>Hourly forecast</h2>
+              <label class="select"
+                ><select id="metric" aria-label="Forecast metric">
+                  <option value="temp">Temperature</option>
+                  <option value="cloud" selected>Cloud cover</option>
+                  <option value="score">Viewing quality</option>
+                  <option value="altitude" hidden>Altitude</option>
+                  <option value="humidity">Humidity</option>
+                  <option value="wind">Wind speed</option>
+                  <option value="vis">Ground vis.</option></select
+                ><i data-icon="chevron-down"></i
+              ></label>
+            </div>
+            <div id="plot"></div>
+            <div class="row hourControls">
+              <button
+                id="hourPrev"
+                data-icon="chevron-left"
+                aria-label="Earlier forecast hours"
+              ></button
+              ><button id="mapHour" class="link" data-icon="map">
+                Cloud map</button
+              ><button
+                id="compareHour"
+                class="link"
+                aria-expanded="false"
+                aria-controls="overviewCompare"
+              >
+                Compare places</button
+              ><button
+                id="hourNext"
+                data-icon="chevron-right"
+                aria-label="Later forecast hours"
+              ></button>
+            </div>
+            <div class="row small">
+              <span id="status"></span>
+              <div>
+                <button
+                  id="retry"
+                  title="Refresh forecast"
+                  aria-label="Refresh forecast"
+                  data-icon="refresh-cw"
+                ></button
+                ><button
+                  id="csv"
+                  aria-label="Download hourly CSV"
+                  title="Download hourly CSV"
+                  data-icon="download"
+                ></button>
+              </div>
+            </div>
+          </article>
+          <article class="panel moon">
+            <div class="row">
+              <h2 id="objectTitle"><i data-icon="moon"></i>Moon phase</h2>
+              <span id="gear" hidden></span>
+              <button class="link" id="calendar">Lunar calendar</button>
+            </div>
+            <div class="lunar">
+              <canvas
+                id="disc"
+                width="340"
+                height="340"
+                aria-label="Moon illumination illustration"
+              ></canvas>
+              <div id="globe" aria-hidden="true" hidden><i></i></div>
+              <div id="phase"></div>
+            </div>
+            <div id="moonTimes"></div>
+            <button id="moonAim" class="link"></button>
+          </article>
+        </div>
+        <article class="panel" id="overviewCompare" hidden></article>
+      </section>
+      <section id="skyView" hidden>
+        <div id="picks"></div>
+        <article class="panel finder">
+          <div class="row">
+            <h2 id="which"></h2>
+            <div id="modes">
+              <button id="peak">Best time</button><button id="now">Now</button
+              ><button id="custom">Pick time</button>
+            </div>
+          </div>
+          <div class="aim">
+            <div id="steps" aria-live="polite"></div>
+            <div class="gauges">
+              <div id="bearing"></div>
+              <div id="elevation"></div>
+            </div>
+          </div>
+          <div class="row trackHeader">
+            <h3 id="trackTitle">Altitude through the night</h3>
+            <small id="trackInfo"></small>
+          </div>
+          <div id="trajectory"></div>
+          <div class="row scrub">
+            <button
+              id="backTen"
+              aria-label="Previous ten minutes"
+              data-icon="chevron-left"
+            ></button
+            ><input
+              type="range"
+              id="minute"
+              aria-label="Planet viewing time"
+              min="0"
+              step="10"
+            /><button
+              id="aheadTen"
+              aria-label="Next ten minutes"
+              data-icon="chevron-right"
+            ></button
+            ><output id="planetStamp"></output>
+          </div>
+          <div class="row planetActions">
+            <button id="planetMap" data-icon="map" class="link">
+              Check cloud map</button
+            ><button id="calEvent" data-icon="calendar-days" class="btn">
+              Save to calendar
+            </button>
+          </div>
+        </article>
+        <article class="panel" id="targetWeek">
+          <h2 id="targetTitle"></h2>
+          <p id="targetAdvice"></p>
+          <div id="targetDays"></div>
+        </article>
+        <div class="grid">
+          <article class="panel">
+            <h2><i data-icon="compass"></i>How to aim</h2>
+            <p>
+              Set your phone compass to true north. Turn until it shows the
+              bearing, then look up from the horizon. A fist held at arm’s
+              length spans roughly 10°. Straight overhead is 90°.
+            </p>
+            <p id="tip"></p>
+          </article>
+          <article class="panel">
+            <h2><i data-icon="clock-3"></i>Planning the night</h2>
+            <p id="explain"></p>
+          </article>
+        </div>
+      </section>
+      <section id="mapView" hidden>
+        <article class="panel">
+          <div class="row">
+            <h2><i data-icon="cloud"></i><span id="cloudTime"></span></h2>
+            <div>
+              <button
+                id="reloadMap"
+                aria-label="Refresh cloud forecast"
+                data-icon="refresh-cw"
+              ></button
+              ><button class="btn" id="center">Recenter</button>
+            </div>
+          </div>
+          <div class="row scrub">
+            <button
+              id="playForecast"
+              aria-label="Play hourly forecast"
+              title="Play hourly forecast"
+            ></button>
+            <button
+              id="cloudPrev"
+              data-icon="chevron-left"
+              aria-label="Earlier hour"
+            ></button
+            ><input
+              type="range"
+              min="0"
+              max="16"
+              id="cloudHour"
+              aria-label="Forecast hour"
+            /><button
+              id="cloudNext"
+              data-icon="chevron-right"
+              aria-label="Later hour"
+            ></button>
+          </div>
+          <div id="mapTicks"></div>
+          <div
+            id="world"
+            role="region"
+            aria-label="Interactive cloud cover map"
+          ></div>
+          <div class="row cloudControls">
+            <div class="scale">
+              <div></div>
+              <div class="row">
+                <span>0% Clear</span><span>50%</span><span>100% Overcast</span>
+              </div>
+            </div>
+            <label
+              >Opacity
+              <input type="range" min="0" max="100" value="72" id="opacity"
+            /></label>
+          </div>
+          <div id="extremes"></div>
+          <p id="mapNote" role="status"></p>
+          <p>
+            Tap the map for an estimate. Colours blend hourly
+            <a href="https://open-meteo.com/" target="_blank">Open-Meteo</a>
+            forecasts between sample points. Percentages show the fraction of
+            sky covered by clouds. Local conditions can vary.
+          </p>
+          <div id="mapCompare"><div id="places"></div></div>
+        </article>
+      </section>
+      <article class="panel" id="week">
+        <div class="row">
+          <h2><i data-icon="calendar-days"></i>Seven-night outlook</h2>
+          <button class="link" id="switchTarget"></button>
+        </div>
+        <p id="insight"></p>
+        <div id="nights"></div>
+      </article>
+      <section id="details">
+        <div class="grid">
+          <article class="panel">
+            <div class="row">
+              <h2><i data-icon="telescope"></i>Solar system</h2>
+              <button class="link" id="openSky">Find planets</button>
+            </div>
+            <div id="bodies"></div>
+          </article>
+          <article class="panel">
+            <h2><i data-icon="sunset"></i>Night timeline</h2>
+            <div id="events"></div>
+          </article>
+        </div>
+      </section>
+      <footer>
+        <span>Night Sky Atlas · <span id="zone"></span></span
+        ><button class="link" id="sources">Data &amp; methodology</button>
+      </footer>
+    </main>
+    <dialog aria-labelledby="modalTitle">
+      <div class="row">
+        <h2 id="modalTitle"></h2>
+        <button aria-label="Close" id="close" data-icon="x"></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <script src="astronomy.browser.min.js"></script>
+    <script src="leaflet.js"></script>
+    <script src="icons.js"></script>
+
+    <script src="engine.js"></script>
+    <script src="app.js"></script>
+    <script src="cities.js"></script>
+    <script src="planets.js"></script>
+    <script src="planner.js"></script>
+    <script src="moon-tiles.js"></script>
+    <script src="ottawa-parks.js"></script>
+    <script src="access.js"></script>
+    <script src="spots.js"></script>
+    <script src="explore.js"></script>
+  </body>
+</html>
