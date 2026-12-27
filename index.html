@@ -11,7 +11,7 @@
     />
     <link rel="icon" href="mark.svg" />
     <link rel="stylesheet" href="leaflet.css" />
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="style.css?v=audit27" />
     <style>
       .radiusControl {
         display: flex;
@@ -190,6 +190,26 @@
             <span id="spotState" role="status"></span
             ><button id="spotRetry" class="link" hidden>Retry</button>
           </div>
+          <details id="spotComparison" hidden>
+            <summary><span id="comparisonCount">Compare spots</span></summary>
+            <div class="rankTools">
+              <label for="spotFilter">Find a viewing spot</label>
+              <input id="spotFilter" type="search" placeholder="Name, type or street" autocomplete="off" />
+            </div>
+            <p id="rankHelp">
+              Only scores above 60 qualify for the top three. Ties favour
+              clearer skies, then location factors. Tap a name for the viewing pin.
+            </p>
+            <div id="rankScroll" tabindex="0" role="region" aria-label="Moon viewing rankings">
+              <table aria-label="All sampled spots for the selected hour" aria-describedby="rankHelp">
+                <thead><tr>
+                  <th scope="col">#</th><th scope="col">Spot</th>
+                  <th scope="col">Cloud</th><th scope="col">Score</th>
+                </tr></thead>
+                <tbody id="rankBody"></tbody>
+              </table>
+            </div>
+          </details>
           <div class="pickNotes">
             <span
               >Use the street address for directions and the viewing pin to find
@@ -215,7 +235,7 @@
                 Moon score appears first. For equal scores, fewer clouds win.
                 If cloud cover also matches, we use sightline
                 (25 points), darkness (10), sparse
-                development (5) and proximity (5). Unscored spots appear last.
+                development (5) and proximity (5). Only one pick per street destination is shown.
                 Darkness is estimated from
                 <a
                   href="https://earthobservatory.nasa.gov/features/NightLights"
@@ -239,8 +259,8 @@
                 >. Other sites and nearby landmarks use matching OpenStreetMap
                 addresses via Photon when available. Nearby intersections are
                 approximate access points. Check for legal stopping areas.
-                Distances are straight-line estimates. A missing forecast is
-                labelled and ranked lower. Mapped places come from
+                Distances are straight-line estimates. Spots with missing forecasts appear
+                at the bottom of the comparison and cannot earn a top pick. Mapped places come from
                 <a
                   href="https://openfreemap.org/"
                   target="_blank"
@@ -541,15 +561,15 @@
     <script src="leaflet.js"></script>
     <script src="icons.js"></script>
 
-    <script src="engine.js?v=cloud1"></script>
-    <script src="app.js?v=cloud1"></script>
+    <script src="engine.js?v=audit27"></script>
+    <script src="app.js?v=audit27"></script>
     <script src="cities.js"></script>
     <script src="planets.js"></script>
     <script src="planner.js"></script>
     <script src="moon-tiles.js"></script>
     <script src="ottawa-parks.js"></script>
     <script src="access.js?v=photo1"></script>
-    <script src="spots.js?v=photo1"></script>
-    <script src="explore.js"></script>
+    <script src="spots.js?v=audit27"></script>
+    <script src="explore.js?v=audit27"></script>
   </body>
 </html>
