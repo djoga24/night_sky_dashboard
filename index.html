@@ -223,9 +223,10 @@
               </p>
               <p>
                 We request forecasts for up to 65 eligible spots. The highest
-                Moon score appears first. For equal scores, we use sightline
+                Moon score appears first. For equal scores, fewer clouds win.
+                If cloud cover also matches, we use sightline
                 (25 points), tree clearance (15), darkness (10), sparse
-                development (10) and proximity (5). Unscored spots appear last.
+                development (2) and proximity (5). Unscored spots appear last.
                 Darkness is estimated from
                 <a
                   href="https://earthobservatory.nasa.gov/features/NightLights"
@@ -551,15 +552,15 @@
     <script src="leaflet.js"></script>
     <script src="icons.js"></script>
 
-    <script src="engine.js"></script>
-    <script src="app.js"></script>
+    <script src="engine.js?v=cloud1"></script>
+    <script src="app.js?v=cloud1"></script>
     <script src="cities.js"></script>
     <script src="planets.js"></script>
     <script src="planner.js"></script>
     <script src="moon-tiles.js"></script>
     <script src="ottawa-parks.js"></script>
     <script src="access.js?v=radius1"></script>
-    <script src="spots.js?v=score2"></script>
+    <script src="spots.js?v=cloud1"></script>
     <script src="explore.js"></script>
   </body>
 </html>
