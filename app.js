@@ -135,16 +135,43 @@ $('#settings').onclick = () => {
       }),
   )
 }
+function moonBreakdown(h, name) {
+  if (!h || h.score == null || prefs.target !== 'Moon') return ''
+  const { sky, clear, air } = qualityFactors(h)
+  const steps = [
+    ['Moon position and light', Math.round(h.moon.altitude) + '° altitude · ' +
+      Math.round(h.light * 100) + '% illuminated · Sun ' + Math.round(h.sun) + '°', sky],
+    ['Cloud cover', measure(h, 'cloud') + ' cloud', sky * clear],
+    ['Visibility and humidity', measure(h, 'vis') + ' visibility · ' +
+      measure(h, 'humidity') + ' humidity', sky * clear * air],
+  ]
+  let previous = 100
+  return '<section class="scoreDetail"><div class="scoreHead"><span>' +
+    esc(name) + '<small>' + dateText(h.t) + ' · ' + timeLabel(h.t) +
+    '</small></span><strong>' + h.score + '/100</strong></div>' +
+    '<p>Start at 100. Each step shows the points remaining.</p>' +
+    steps.map(([label, info, fraction]) => {
+      const left = Math.round(100 * fraction)
+      const cost = previous - left
+      previous = left
+      return '<div class="scoreStep"><div><b>' + label + '</b><span>' +
+        (cost ? '−' + cost : 'No loss') + '</span></div>' +
+        '<div><small>' + info + '</small><b>' + left + '/100</b></div>' +
+        '<div class="scoreTrack" aria-hidden="true"><i style="width:' + left + '%"></i></div></div>'
+    }).join('') +
+    '<p>The score estimates viewing conditions. It is not a probability. Ties favour lower cloud cover, then location factors.</p></section>'
+}
 $('#sources').onclick = $('#about').onclick = () =>
   modal(
     'Viewing quality',
+    moonBreakdown(hours[index], site.name) +
     `<p>The score estimates conditions at the selected hour. Ground visibility measures horizontal viewing distance. Cloud cover measures the fraction of sky obscured. Clear air at street level can coincide with complete cloud cover overhead. The suggested time is the highest remaining hourly score with the Sun below −3°. For Moon watching, the Moon must also be at least 5° high and 1% illuminated. For planets, height above the horizon and darkness determine the score before weather adjustments. A planet must be at least 5° up, with the Sun at least 6° down for Saturn or 12° down for Uranus and Neptune. These are planning cutoffs. The finder checks every ten minutes and the overview compares whole hours. Planet illustrations are decorative. Rise and set times cover local noon to noon, with +1 for the following day. Even the highest score can be poor.</p>
-<h3>How it works</h3><p>For Moon watching, the score scales with the clear fraction of sky raised to the power of 1.5. At 20% cloud cover, you keep about 72% of the clear-sky score. Other targets use the clear fraction directly. Visibility and humidity can reduce it by up to 15 and 10 points respectively. Missing visibility or humidity receives half weight. Darkness and moonlight affect stargazing. Lunar altitude, illumination and twilight affect Moon watching.</p>
+<h3>How it works</h3><p>For Moon watching, altitude reaches full credit at 25° and illumination at 8%. The score scales with the clear fraction of sky raised to the power of 1.5. At 20% cloud cover, you keep about 72% of the clear-sky score. Other targets use the clear fraction directly. Visibility and humidity can reduce it by up to 15 and 10 points respectively. Missing visibility or humidity receives half weight. Darkness and moonlight affect stargazing. Lunar altitude, illumination and twilight affect Moon watching.</p>
 <p>Below 35 is poor, 35–59 fair, 60–79 good and 80+ excellent. This is a planning guide. Local lighting, atmospheric turbulence and blocked horizons are excluded. The landscape is illustrative.</p>
 <button id="editTarget" class="btn">Change viewing target</button>
 <h3>Sources</h3>
-<p><a target="_blank" href="https://open-meteo.com/">Open-Meteo</a> hourly forecast and place search (GeoNames), <a href="https://github.com/cosinekitty/astronomy" target="_blank">Astronomy Engine</a>, <a href="https://svs.gsfc.nasa.gov/4720/" target="_blank">NASA/GSFC/Arizona State University</a> lunar texture. Cloud map estimates use Open-Meteo forecasts. <a target="_blank" href="LICENSES.txt">Licenses</a></p>
-<p>Forecasts use the nearest hour. Times are local to the selected place. Location search sends your query to Open-Meteo. Forecasts and map tiles use your selected coordinates or region. Saved places stay in this browser. The map requests forecasts for up to five saved places alongside your current location.</p>`,
+<p><a target="_blank" href="https://open-meteo.com/">Open-Meteo</a> hourly forecast and place search (GeoNames), <a href="https://github.com/cosinekitty/astronomy" target="_blank">Astronomy Engine</a>, <a href="https://svs.gsfc.nasa.gov/4720/" target="_blank">NASA/GSFC/Arizona State University</a> lunar texture. Cloud map estimates use Open-Meteo forecasts. <a target="_blank" rel="noopener" href="https://github.com/djoga24/night_sky_dashboard/blob/1ed1c76403b64e6204ec511767421de5815cf0ef/LICENSES.txt">Licenses</a></p>
+<p>Between hourly forecasts, the dashboard estimates conditions by interpolating the two neighbouring hours. Times are local to the selected place. Location search sends your query to Open-Meteo. Forecasts and map tiles use your selected coordinates or region. Saved places stay in this browser. Moon recommendations use OpenFreeMap and NASA night lights. Open-Meteo receives candidate coordinates for forecasts and Photon can receive viewing pins to look up addresses. The map requests forecasts for up to five saved places alongside your current location.</p>`,
   )
 $('#content').addEventListener('click', (e) => {
   if (e.target.id === 'editTarget') $('#settings').click()
@@ -155,7 +182,9 @@ function overviewMetric() {
     metric = $('#metric')
   if (plottedTarget === prefs.target) return
   plottedTarget = prefs.target
-  metric.querySelector('[value="altitude"]').hidden = !planet
+  const altitude = metric.querySelector('[value="altitude"]')
+  altitude.hidden = !planet && prefs.target !== 'Moon'
+  altitude.textContent = prefs.target === 'Moon' ? 'Moon altitude' : 'Altitude'
   metric.querySelector('[value="score"]').textContent = planet
     ? 'Score / 100'
     : 'Viewing quality'
@@ -328,6 +357,7 @@ function outlook(h) {
   plot()
 }
 $('#retry').onclick = () => {
+  MoonSpots.clearForecasts?.()
   if (!$('#overviewCompare').hidden) {
     if (!comparison?.pending) comparePlaces(hours[index], true)
   } else refresh(true)
@@ -402,7 +432,7 @@ function plot() {
       path = ''
     }
     const glyph =
-      isPlanet() && ['score', 'altitude'].includes(key) && h.altitude <= 0
+      (isPlanet() || prefs.target === 'Moon') && ['score', 'altitude'].includes(key) && h.altitude <= 0
         ? 'chevron-down'
         : h.cloud == null
           ? 'circle-help'
