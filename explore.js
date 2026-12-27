@@ -110,22 +110,25 @@ $('#loc').onclick = () => {
       result.querySelector('button').click()
     }
   }
+  let wait, seq = 0
   $('#gps').onclick = () => {
-    const fail = () =>
-      (result.textContent = 'Location unavailable. Search by city instead.')
+    clearTimeout(wait)
+    const id = ++seq
+    const current = () => id === seq && q.isConnected && dialog.open
+    const fail = () => {
+      if (current()) result.textContent = 'Location unavailable. Search by city instead.'
+    }
     if (!navigator.geolocation) return fail()
     result.textContent = 'Finding your location…'
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        if (q.isConnected && dialog.open)
+        if (current())
           coordinates(pos.coords.latitude, pos.coords.longitude)
       },
       fail,
       { timeout: 10000 },
     )
   }
-  let wait,
-    seq = 0
   q.oninput = () => {
     clearTimeout(wait)
     const id = ++seq,
