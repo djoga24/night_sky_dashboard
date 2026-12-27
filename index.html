@@ -133,6 +133,18 @@
                 or public access.
               </p>
               <p>
+                We exclude pins where mapped trees appear to block the Moon
+                and lower the rank when branches could intrude nearby. We
+                check the Moon’s exact bearing and six directions within 12°
+                of it. Mapped woods use an assumed height of 15 m.
+                Around Ottawa we also send shortlisted viewing pins to the
+                <a href="https://maps.ottawa.ca/arcgis/rest/services/Forestry/MapServer/0"
+                  target="_blank" rel="noopener">City tree inventory</a>.
+                Trunk diameter gives a rough estimate of tree height (5–18 m)
+                and crown radius (1.5–5 m). Trees may be unmapped, especially
+                on private land. Foliage and tree growth vary with time.
+              </p>
+              <p>
                 Ottawa park addresses come from the
                 <a
                   href="https://maps.ottawa.ca/arcgis/rest/services/Parks_Inventory/MapServer/24"
@@ -452,7 +464,7 @@
     <script src="moon-tiles.js"></script>
     <script src="ottawa-parks.js"></script>
     <script src="access.js"></script>
-    <script src="spots.js"></script>
+    <script src="spots.js?v=canopy1"></script>
     <script src="explore.js"></script>
   </body>
 </html>
