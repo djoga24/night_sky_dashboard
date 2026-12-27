@@ -51,7 +51,7 @@ const MoonSpots = (() => {
       coverage = []
     for (const [name, lat, lon] of bridges) {
       const point = coords.project(lat, lon)
-      if (range(point, zero) < 23000)
+      if (metres({ lat, lon }, location) <= radius * 1000)
         sites.push({
           name,
           lat,
@@ -608,8 +608,17 @@ const MoonSpots = (() => {
     const result = [],
       seen = new Set(initial.map((t) => t.tx + '/' + t.y))
     const base = coords.tiles[0]
-    for (const q of choices.sort((a, b) => b.priority - a.priority)) {
-      if (result.some((t) => range(t.center, q) < limit * 0.19)) continue
+    const crossings = area.sites.filter((p) => p.local)
+    let otherTiles = 0
+    for (const q of [
+      ...crossings,
+      ...choices.sort((a, b) => b.priority - a.priority),
+    ]) {
+      if (
+        !q.local &&
+        result.some((t) => !t.center.local && range(t.center, q) < limit * 0.19)
+      )
+        continue
       const dx = Math.floor((q.x - base.left) / base.scale),
         dy = Math.floor((base.top - q.y) / base.scale)
       const t = {
@@ -625,7 +634,7 @@ const MoonSpots = (() => {
       if (seen.has(key) || t.y < 0 || t.y >= 16384) continue
       seen.add(key)
       result.push(t)
-      if (result.length === 6) break
+      if (!q.local && ++otherTiles === 6) break
     }
     return result
   }
@@ -780,7 +789,11 @@ const MoonSpots = (() => {
     }
     const nearest = [...seen].sort((a, b) => a.dist - b.dist).slice(0, 12)
     return [
-      ...new Set([...nearest, ...seen.sort((a, b) => b.pre - a.pre)]),
+      ...new Set([
+        ...seen.filter((p) => p.local),
+        ...nearest,
+        ...seen.sort((a, b) => b.pre - a.pre),
+      ]),
     ].slice(0, 65)
   }
   function shortlist(area, h, location) {
@@ -815,10 +828,17 @@ const MoonSpots = (() => {
       ranked.push({ ...p, dist, view, merit, moon, dark, rural })
     }
     return ranked
-      .sort((a, b) => b.merit - a.merit || a.dist - b.dist)
-      .slice(0, 8)
   }
-  function finish(list, data, t) {
+  // Rank by the integer printed on the card. Geography only breaks ties.
+  function compare(a, b) {
+    return (
+      (b.score ?? -1) - (a.score ?? -1) ||
+      b.merit - a.merit ||
+      a.dist - b.dist ||
+      a.name.localeCompare(b.name)
+    )
+  }
+  function scored(list, data, t) {
     return list
       .map((p, i) => {
         const hourly = data?.[i]?.hourly
@@ -830,21 +850,96 @@ const MoonSpots = (() => {
           ...p,
           cloud: h?.cloud ?? null,
           score,
-          rank:
-            p.merit + (score == null ? -12 : 35 * clamp01((score - 60) / 40)),
         }
       })
       .filter((p) => p.score == null || p.score > 60)
-      .sort(
-        (a, b) =>
-          Number(a.score == null) - Number(b.score == null) || b.rank - a.rank,
-      )
+      .sort(compare)
+  }
+  function winners(pool) {
+    return pool
+      .slice()
+      .sort(compare)
       .filter(
         (p, i, all) =>
           !p.access ||
           all.findIndex((q) => q.access?.text === p.access.text) === i,
       )
       .slice(0, 3)
+  }
+  function finish(list, data, t) {
+    return winners(scored(list, data, t))
+  }
+  async function forecasts(list, force) {
+    const ordered = [...list].sort((a, b) =>
+      placeKey(a).localeCompare(placeKey(b)),
+    )
+    const bySpot = new Map()
+    const jobs = []
+    for (let i = 0; i < ordered.length; i += 20) {
+      const group = ordered.slice(i, i + 20)
+      const coords = group.map(placeKey).join('|')
+      let entry = weatherCache.get(coords)
+      if (force || !entry || Date.now() - entry.ts >= 600000) {
+        const url = weatherURL({
+          lat: group.map((p) => p.lat.toFixed(5)).join(','),
+          lon: group.map((p) => p.lon.toFixed(5)).join(','),
+        })
+        entry = {
+          ts: Date.now(),
+          job: getJSON(url)
+            .then((x) => {
+              const rows = Array.isArray(x) ? x : [x]
+              if (rows.length !== group.length)
+                throw Error('Incomplete forecast batch')
+              return rows
+            })
+            .catch(() => {
+              if (weatherCache.get(coords) === entry)
+                weatherCache.delete(coords)
+              return null
+            }),
+        }
+        if (weatherCache.size >= 24)
+          weatherCache.delete(weatherCache.keys().next().value)
+        weatherCache.set(coords, entry)
+      }
+      jobs.push(
+        entry.job.then((rows) =>
+          group.forEach((p, j) => bySpot.set(p, rows?.[j])),
+        ),
+      )
+    }
+    await Promise.all(jobs)
+    return list.map((p) => bySpot.get(p))
+  }
+  // Check individual trees in score order. Continue past obstructed pins and
+  // any ties that could still change the third-place result.
+  async function checkTrees(pool, area, signal, current) {
+    const checked = []
+    for (let i = 0; i < pool.length; i += 10) {
+      const batch = pool.slice(i, i + 10)
+      const city = await inventory(batch, area, signal)
+      if (!current()) return []
+      for (const p of batch) {
+        if (city) {
+          const view = survey(p, p.moon, area, city)
+          if (view.blocked >= 2) continue
+          p.merit += treePoints(view) - treePoints(p.view)
+          p.view = view
+        }
+        checked.push(p)
+      }
+      const third = winners(checked)[2]
+      if (
+        third &&
+        !pool.slice(i + 10).some((p) => {
+          const maxMerit = p.merit + 15 - treePoints(p.view)
+          return compare({ ...p, merit: maxMerit }, third) < 0
+        })
+      )
+        break
+    }
+    return checked
   }
   let tileSource,
     areaKey = '',
@@ -1020,76 +1115,37 @@ const MoonSpots = (() => {
     areaJob
       .then(async (area) => {
         if (!current()) return
-        let list = shortlist(area, h, loc)
-        let data
-        if (list.length) {
-          $('#spotState').textContent =
-            'Checking tree cover and cloud forecasts…'
-          const treeJob = inventory(list, area, controller.signal)
-          const ordered = [...list].sort((a, b) =>
-            placeKey(a).localeCompare(placeKey(b)),
-          )
-          const coords = ordered.map(placeKey).join('|')
-          let entry = weatherCache.get(coords)
-          if (force || !entry || Date.now() - entry.ts >= 600000) {
-            const url = weatherURL({
-              lat: ordered.map((p) => p.lat.toFixed(5)).join(','),
-              lon: ordered.map((p) => p.lon.toFixed(5)).join(','),
-            })
-            entry = {
-              ts: Date.now(),
-              job: getJSON(url)
-                .then((x) => (Array.isArray(x) ? x : [x]))
-                .catch(() => {
-                  if (weatherCache.get(coords) === entry)
-                    weatherCache.delete(coords)
-                  return null
-                }),
-            }
-            if (weatherCache.size >= 12)
-              weatherCache.delete(weatherCache.keys().next().value)
-            weatherCache.set(coords, entry)
-          }
-          const [response, city] = await Promise.all([entry.job, treeJob])
-          if (!current()) return
-          if (response?.length === list.length)
-            data = list.map((p) => response[ordered.indexOf(p)])
-          if (city) {
-            const kept = [],
-              forecasts = []
-            for (const [i, p] of list.entries()) {
-              const view = survey(p, p.moon, area, city)
-              if (view.blocked >= 2) continue
-              p.merit += treePoints(view) - treePoints(p.view)
-              p.view = view
-              kept.push(p)
-              forecasts.push(data?.[i])
-            }
-            list = kept
-            data = forecasts
-          }
-        }
+        const list = shortlist(area, h, loc)
+        $('#spotState').textContent =
+          'Comparing Moon forecasts for ' + list.length + ' locations…'
+        const data = await forecasts(list, force)
         if (!current()) return
-        const picks = finish(list, data, h.t)
+        const pool = scored(list, data, h.t)
+        $('#spotState').textContent =
+          'Checking the highest scores for tree obstructions…'
+        const checked = await checkTrees(pool, area, controller.signal, current)
+        if (!current()) return
+        const picks = winners(checked)
         $('#spotCards').innerHTML = picks.map(card).join('')
         void SpotAccess.enrich(picks, current, $('#spotCards'))
-        const missing = picks.some((p) => p.score == null)
-        $('#spotState').textContent = !list.length
-          ? area.coverage.length
-            ? 'No suitable spot after checking nearby obstructions. Try another location or hour.'
-            : 'Nearby map data unavailable. Retry to check again.'
-          : !picks.length
-            ? 'None of the nearby candidates scored above 60 at this hour. Try a different time.'
-            : (picks.length < 3
-                ? 'Only ' +
-                  picks.length +
-                  ' nearby ' +
-                  (picks.length === 1 ? 'candidate' : 'candidates') +
-                  ' found. '
-                : '') +
-              (missing
-                ? 'Some picks use map data alone. Check the weather before leaving.'
-                : '')
+        const missing = pool.some((p) => p.score == null)
+        $('#spotState').textContent =
+          !list.length || (pool.length && !checked.length)
+            ? area.coverage.length
+              ? 'No suitable spot after checking nearby obstructions. Try another location or hour.'
+              : 'Nearby map data unavailable. Retry to check again.'
+            : !picks.length
+              ? 'None of the nearby candidates scored above 60 at this hour. Try a different time.'
+              : (picks.length < 3
+                  ? 'Only ' +
+                    picks.length +
+                    ' nearby ' +
+                    (picks.length === 1 ? 'candidate' : 'candidates') +
+                    ' found. '
+                  : '') +
+                (missing
+                  ? 'Some forecasts are unavailable. Unscored spots appear last.'
+                  : '')
         $('#spotRetry').hidden = picks.length === 3 && !missing
       })
       .catch(() => {
