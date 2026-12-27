@@ -773,7 +773,7 @@ const MoonSpots = (() => {
           p.y >= t.top - t.scale,
       )
       p.pre =
-        (p.dark ?? 0.2) * 20 +
+        (p.dark ?? 0.2) * 10 +
         (p.covered ? 18 : 0) +
         priority(p) -
         (5 * p.dist) / area.limit
@@ -809,7 +809,7 @@ const MoonSpots = (() => {
       const merit =
         Math.max(0, sight - view.blocked * 4) +
         treePoints(view) +
-        20 * (dark ?? 0.2) +
+        10 * (dark ?? 0.2) +
         10 * (rural ?? 0.15) +
         5 * clamp01(1 - dist / (area.limit || 10000))
       ranked.push({ ...p, dist, view, merit, moon, dark, rural })
@@ -831,7 +831,7 @@ const MoonSpots = (() => {
           cloud: h?.cloud ?? null,
           score,
           rank:
-            p.merit + (score == null ? -12 : 25 * clamp01((score - 60) / 40)),
+            p.merit + (score == null ? -12 : 35 * clamp01((score - 60) / 40)),
         }
       })
       .filter((p) => p.score == null || p.score > 60)
