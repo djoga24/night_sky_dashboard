@@ -260,7 +260,151 @@ const MoonSpots = (() => {
   }
   // Sample a narrow fan around the true azimuth. Compare estimated obstacle
   // heights with the elevation of the sight line, assuming level ground.
-  function survey(p, moon, area) {
+  // Intersect the ray with each ring edge, including narrow strips between samples.
+  function woodlandDistance(p, s, ux, uy) {
+    if (inside(p.x, p.y, s)) return 0
+    let nearest = Infinity
+    for (const ring of s.rings) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[j],
+          b = ring[i],
+          dx = b.x - a.x,
+          dy = b.y - a.y
+        const det = ux * dy - uy * dx
+        if (Math.abs(det) < 1e-9) continue
+        const x = a.x - p.x,
+          y = a.y - p.y
+        const d = (x * dy - y * dx) / det,
+          u = (x * uy - y * ux) / det
+        if (d >= 0 && u >= 0 && u <= 1) nearest = Math.min(nearest, d)
+      }
+    }
+    return nearest
+  }
+  function canopy(p, moon, woods, trees = []) {
+    const slope = Math.tan(moon.altitude * RAD)
+    let hit = false,
+      edges = 0,
+      near = false
+    const local = trees.filter((t) => range(p, t) <= 180)
+    for (const offset of [0, -3, 3, -7, 7, -12, 12]) {
+      const a = (moon.azimuth + offset) * RAD,
+        ux = Math.sin(a),
+        uy = Math.cos(a)
+      let blocked = false
+      function check(d, h) {
+        if (d > 180) return
+        const line = 1.6 + d * slope
+        if (line <= h) blocked = true
+        else if (!offset && line <= h + 3) near = true
+      }
+      for (const s of woods) check(woodlandDistance(p, s, ux, uy), s.height)
+      for (const t of local) {
+        const dx = t.x - p.x,
+          dy = t.y - p.y
+        const cross = dx * uy - dy * ux
+        if (Math.abs(cross) > t.radius) continue
+        const along = dx * ux + dy * uy,
+          half = Math.sqrt(t.radius ** 2 - cross ** 2)
+        if (along + half >= 0) check(Math.max(0, along - half), t.height)
+      }
+      if (blocked) {
+        if (offset === 0) hit = true
+        else edges++
+      }
+    }
+    return { hit, edges, near, local: local.length }
+  }
+  // Query public candidate pins only. Never send the observer's GPS fix.
+  async function inventory(list, area, signal) {
+    const pts = list
+      .filter(
+        (p) => p.lat > 44.9 && p.lat < 45.7 && p.lon > -76.5 && p.lon < -75.1,
+      )
+      .map((p) => [+p.lon.toFixed(5), +p.lat.toFixed(5)])
+      .sort()
+    if (!pts.length) return null
+    const geometry = JSON.stringify({ points: pts })
+    // Above 13 degrees even a tall estimated crown clears the ray within 100 m.
+    const radius = list.every(p => p.moon?.altitude >= 13) ? 100 : 180
+    const key = radius + geometry
+    const cache = (area.inventory ??= new Map())
+    if (cache.has(key)) return cache.get(key)
+    const job = (async () => {
+      const trees = []
+      const stop = AbortSignal.any([signal, AbortSignal.timeout(5500)])
+      try {
+        for (let offset = 0; offset < 4000; offset += 1000) {
+          const params = new URLSearchParams({
+            geometry,
+            geometryType: 'esriGeometryMultipoint',
+            inSR: 4326,
+            distance: radius,
+            units: 'esriSRUnit_Meter',
+            outSR: 4326,
+            outFields: 'DBH',
+            orderByFields: 'OBJECTID',
+            resultOffset: offset,
+            resultRecordCount: 1000,
+            f: 'json',
+          })
+          const r = await fetch(
+            'https://maps.ottawa.ca/arcgis/rest/services/Forestry/MapServer/0/query?' +
+              params,
+            { signal: stop, referrerPolicy: 'no-referrer' },
+          )
+          if (!r.ok) break
+          const json = await r.json()
+          if (!Array.isArray(json.features)) break
+          for (const f of json.features) {
+            const g = f.geometry
+            if (!Number.isFinite(g?.x) || !Number.isFinite(g?.y)) continue
+            // Heuristic size classes, not measured crown dimensions.
+            const dbh = f.attributes?.DBH
+            const [height, radius] =
+              dbh > 0 && dbh < 12 ? [5, 1.5] : dbh >= 40 ? [18, 5] : [12, 3]
+            trees.push({ ...area.coords.project(g.y, g.x), height, radius })
+          }
+          if (!json.exceededTransferLimit) return { trees, complete: true }
+        }
+      } catch {}
+      cache.delete(key)
+      return { trees, complete: false }
+    })()
+    if (cache.size >= 10) cache.delete(cache.keys().next().value)
+    cache.set(key, job)
+    return job
+  }
+  function treeNote(v) {
+    const c = v.canopy
+    const limited = v.checked < 27
+    const risk = c.edges
+      ? 'Branches near sightline'
+      : c.near
+        ? 'Moon may skim the treetops'
+        : limited && !c.local
+          ? 'Limited map coverage'
+          : 'No mapped blockage'
+    const detail =
+      v.inventory && c.local
+        ? v.checked
+          ? 'Woods + city trees'
+          : 'City trees only'
+        : v.checked
+          ? 'Mapped woods only'
+          : 'Woodland data unavailable'
+    return (
+      '<div class="treeNote"><strong style="color:' +
+      (c.edges || c.near ? '#ffce95' : '#bdded7') +
+      '">Trees · ' +
+      risk +
+      '</strong><br><small>' +
+      detail +
+      (limited || v.partial ? ' · Partial coverage' : '') +
+      ' · Estimate</small></div>'
+    )
+  }
+  function survey(p, moon, area, inventoryData) {
     const nearby = area.shapes.filter(
       (s) =>
         s.l < p.x + 190 &&
@@ -293,7 +437,7 @@ const MoonSpots = (() => {
         let surface = ''
         for (const s of nearby) {
           if (!inside(x, y, s)) continue
-          if (s.height > height) obstructed = true
+          if (s.type !== 'trees' && s.height > height) obstructed = true
           if (s.type === 'water' || s.type === 'field') surface = s.type
         }
         if (surface === 'water') water++
@@ -301,7 +445,22 @@ const MoonSpots = (() => {
       }
       if (obstructed) blocked += delta === 0 ? 2 : 1
     }
-    return { checked, water, field, blocked }
+    const trees = canopy(
+      p,
+      moon,
+      nearby.filter((s) => s.type === 'trees'),
+      inventoryData?.trees,
+    )
+    if (trees.hit) blocked += 2
+    return {
+      checked,
+      water,
+      field,
+      blocked,
+      canopy: trees,
+      inventory: !!inventoryData,
+      partial: inventoryData?.complete === false,
+    }
   }
   function eligible(area, t, location) {
     const time = new Intl.DateTimeFormat('en-US', {
@@ -391,6 +550,9 @@ const MoonSpots = (() => {
         openness +
         (view.checked >= 20 ? 4 : 0) -
         view.blocked * 8 -
+        view.canopy.edges * 2 -
+        (view.canopy.near ? 4 : 0) -
+        (view.checked < 27 ? 6 : 0) -
         7 * Math.log1p(dist / 1000)
       ranked.push({ ...p, dist, view, merit, moon })
     }
@@ -533,7 +695,9 @@ const MoonSpots = (() => {
       az +
       '° · ' +
       Math.round(p.moon.altitude) +
-      '° up</div><p>' +
+      '° up</div>' +
+      treeNote(p.view) +
+      '<p>' +
       reason(p) +
       (p.kind === 'Park' ? ' Check park hours.' : '') +
       '</p><div class="pickBottom"><small>' +
@@ -582,11 +746,12 @@ const MoonSpots = (() => {
     areaJob
       .then(async (area) => {
         if (!current()) return
-        const list = shortlist(area, h, loc)
+        let list = shortlist(area, h, loc)
         let data
         if (list.length) {
           $('#spotState').textContent =
-            'Comparing cloud forecasts at nearby spots…'
+            'Checking tree cover and cloud forecasts…'
+          const treeJob = inventory(list, area, controller.signal)
           const ordered = [...list].sort((a, b) =>
             placeKey(a).localeCompare(placeKey(b)),
           )
@@ -611,9 +776,26 @@ const MoonSpots = (() => {
               weatherCache.delete(weatherCache.keys().next().value)
             weatherCache.set(coords, entry)
           }
-          const response = await entry.job
+          const [response, city] = await Promise.all([entry.job, treeJob])
+          if (!current()) return
           if (response?.length === list.length)
             data = list.map((p) => response[ordered.indexOf(p)])
+          if (city) {
+            const kept = [],
+              forecasts = []
+            for (const [i, p] of list.entries()) {
+              const view = survey(p, p.moon, area, city)
+              if (view.blocked >= 2) continue
+              p.merit -=
+                2 * (view.canopy.edges - p.view.canopy.edges) +
+                (view.canopy.near && !p.view.canopy.near ? 4 : 0)
+              p.view = view
+              kept.push(p)
+              forecasts.push(data?.[i])
+            }
+            list = kept
+            data = forecasts
+          }
         }
         if (!current()) return
         const picks = finish(list, data, h.t)
@@ -622,7 +804,7 @@ const MoonSpots = (() => {
         const missing = picks.some((p) => p.score == null)
         $('#spotState').textContent = !list.length
           ? area.coverage.length
-            ? 'No suitable mapped locations found nearby for this hour. Try another location or hour.'
+            ? 'No suitable spot after checking nearby obstructions. Try another location or hour.'
             : 'Nearby map data unavailable. Retry to check again.'
           : !picks.length
             ? 'None of the nearby candidates scored above 60 at this hour. Try a different time.'
@@ -651,6 +833,7 @@ const MoonSpots = (() => {
     readTile,
     candidates,
     eligible,
+    inventory,
     survey,
     shortlist,
     finish,
