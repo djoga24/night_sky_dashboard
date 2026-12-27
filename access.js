@@ -43,7 +43,7 @@ const SpotAccess = (() => {
     for (const [name, street, lat, lon] of ottawaParks) {
       const xy = area.coords.project(lat, lon)
       if (
-        Math.hypot(xy.x, xy.y) > 4200 ||
+        Math.hypot(xy.x, xy.y) > (area.limit ? area.limit * 1.02 : 4200) ||
         /conservation forest|urban natural area|woodlot|cemetery|off.leash|dog park/i.test(
           name,
         )
@@ -54,8 +54,9 @@ const SpotAccess = (() => {
       const match = area.sites.find(
         (p) =>
           p.kind === 'Park' &&
-          norm(name) === norm(p.name) &&
-          distance(p, xy) < 350,
+          Math.abs(p.x - xy.x) < 350 &&
+          distance(p, xy) < 350 &&
+          norm(name) === norm(p.name),
       )
       if (match) {
         match.access = access
@@ -112,6 +113,8 @@ const SpotAccess = (() => {
       let best = null,
         d = 450
       for (const x of area.crossings || []) {
+        if (x.x < p.x - d || x.x > p.x + d || x.y < p.y - d || x.y > p.y + d)
+          continue
         const delta = distance(p, x)
         if (delta < d) {
           best = x
