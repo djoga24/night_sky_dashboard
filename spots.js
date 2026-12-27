@@ -677,16 +677,16 @@ const MoonSpots = (() => {
         const score = h?.score ?? null
         return {
           ...p,
+          sample: h,
           cloud: h?.cloud ?? null,
           score,
         }
       })
-      .filter((p) => p.score == null || p.score > 60)
       .sort(compare)
   }
   function winners(pool) {
     return pool
-      .slice()
+      .filter((p) => Number.isFinite(p.score) && p.score > 60)
       .sort(compare)
       .filter(
         (p, i, all) =>
@@ -698,48 +698,86 @@ const MoonSpots = (() => {
   function finish(list, data, t) {
     return winners(scored(list, data, t))
   }
+  // Cache each coordinate independently. A new hour or radius can change
+  // the batch order while leaving most of the locations unchanged.
+  const forecastKey = (p) => p.lat.toFixed(5) + ',' + p.lon.toFixed(5)
   async function forecasts(list, force) {
-    const ordered = [...list].sort((a, b) =>
-      placeKey(a).localeCompare(placeKey(b)),
-    )
-    const bySpot = new Map()
-    const jobs = []
-    for (let i = 0; i < ordered.length; i += 20) {
-      const group = ordered.slice(i, i + 20)
-      const coords = group.map(placeKey).join('|')
-      let entry = weatherCache.get(coords)
-      if (force || !entry || Date.now() - entry.ts >= 600000) {
-        const url = weatherURL({
-          lat: group.map((p) => p.lat.toFixed(5)).join(','),
-          lon: group.map((p) => p.lon.toFixed(5)).join(','),
-        })
-        entry = {
-          ts: Date.now(),
-          job: getJSON(url)
-            .then((x) => {
-              const rows = Array.isArray(x) ? x : [x]
-              if (rows.length !== group.length)
-                throw Error('Incomplete forecast batch')
-              return rows
-            })
-            .catch(() => {
-              if (weatherCache.get(coords) === entry)
-                weatherCache.delete(coords)
-              return null
-            }),
-        }
-        if (weatherCache.size >= 24)
-          weatherCache.delete(weatherCache.keys().next().value)
-        weatherCache.set(coords, entry)
-      }
-      jobs.push(
-        entry.job.then((rows) =>
-          group.forEach((p, j) => bySpot.set(p, rows?.[j])),
-        ),
-      )
+    const now = Date.now()
+    const jobs = new Map()
+    const pending = new Map()
+    for (const p of list) {
+      const key = forecastKey(p)
+      const entry = weatherCache.get(key)
+      if (!force && entry && now - entry.ts < 600000) jobs.set(key, entry.job)
+      else pending.set(key, p)
     }
-    await Promise.all(jobs)
-    return list.map((p) => bySpot.get(p))
+    const points = [...pending.values()]
+    for (let i = 0; i < points.length; i += 20) {
+      const group = points.slice(i, i + 20)
+      const url = weatherURL({
+        lat: group.map((p) => p.lat.toFixed(5)).join(','),
+        lon: group.map((p) => p.lon.toFixed(5)).join(','),
+      })
+      const batch = getJSON(url).then((x) => {
+        const rows = Array.isArray(x) ? x : [x]
+        return rows.length === group.length ? rows : null
+      }).catch(() => null)
+      group.forEach((p, j) => {
+        const key = forecastKey(p)
+        const entry = { ts: now }
+        entry.job = batch.then((rows) => {
+          const row = rows?.[j]
+          if (row?.hourly?.time?.length && row.hourly.cloud_cover?.length) return row
+          if (weatherCache.get(key) === entry) weatherCache.delete(key)
+          return null
+        })
+        weatherCache.delete(key)
+        weatherCache.set(key, entry)
+        jobs.set(key, entry.job)
+      })
+    }
+    while (weatherCache.size > 256) weatherCache.delete(weatherCache.keys().next().value)
+    return Promise.all(list.map((p) => jobs.get(forecastKey(p))))
+  }
+
+  function compareSpots(pool, picks) {
+    const panel = $('#spotComparison')
+    if (!panel || !pool.length) return
+    panel.hidden = false
+    $('#comparisonCount').textContent = 'Compare all ' + pool.length +
+      (pool.length === 1 ? ' spot' : ' spots')
+    const filter = $('#spotFilter')
+    const body = $('#rankBody')
+    const unit = prefs.imperial ? ' mi' : ' km'
+    const rows = pool.map((p, i) => {
+      const distance = (p.dist / (prefs.imperial ? 1609.344 : 1000)).toFixed(1)
+      const pin = 'https://www.google.com/maps/search/?api=1&query=' +
+        encodeURIComponent(SpotAccess.pin(p))
+      const note = picks.includes(p) ? 'Top pick' :
+        p.score == null ? 'No forecast' : p.score <= 60 ? 'Needs over 60' :
+        p.access && picks.some((q) => q.access?.text === p.access.text) ?
+        'Shared destination' : p.kind
+      const rank = p.score == null ? '—' : i + 1
+      return {
+        key: SpotAccess.norm(p.name + ' ' + p.kind + ' ' + (p.access?.text || '')),
+        html: '<tr' + (picks.includes(p) ? ' class="rankPick"' : '') +
+          '><td>' + rank + '</td><th scope="row"><a target="_blank" rel="noopener noreferrer" href="' +
+          pin + '">' + esc(p.name) + ' ↗</a><small>' + esc(note) +
+          ' · ' + distance + unit + '</small></th><td>' +
+          (p.cloud == null ? '—' : p.cloud + '%') + '</td><td>' +
+          (p.score ?? '—') + '</td></tr>',
+      }
+    })
+    function draw() {
+      const query = SpotAccess.norm(filter.value)
+      const matches = rows.filter((row) => row.key.includes(query))
+      body.innerHTML = matches.map((row) => row.html).join('') ||
+        '<tr><td colspan="4">No match in this hour’s sample. Try a wider radius or a different hour.</td></tr>'
+      $('#rankScroll').scrollTop = 0
+    }
+    filter.oninput = draw
+    if (!panel.open) filter.value = ''
+    draw()
   }
   let tileSource,
     areaKey = '',
@@ -866,7 +904,9 @@ const MoonSpots = (() => {
       (p.score == null
         ? 'Forecast unavailable'
         : p.cloud + '% cloud · ' + p.score + '/100') +
-      '</small></div></article>'
+      '</small><button class="link scoreHelp" type="button" data-explain="' +
+      i + '" aria-label="Explain the Moon score for ' + esc(p.name) +
+      '">Why this score?</button></div></article>'
     )
   }
   let controller
@@ -880,7 +920,7 @@ const MoonSpots = (() => {
     }
     const loc = { ...site },
       key = placeKey(loc)
-    const searchKey = key + '@' + radius
+    const searchKey = [key, radius, loc.name, loc.tz].join('@')
     const id = [
       searchKey,
       h.t,
@@ -896,6 +936,8 @@ const MoonSpots = (() => {
     $('#spotWhen').textContent =
       loc.name + ' · ' + dateText(h.t) + ' · ' + timeLabel(h.t)
     $('#spotCards').replaceChildren()
+    const comparison = $('#spotComparison')
+    if (comparison) comparison.hidden = true
     $('#spotState').textContent =
       'Checking night lights, open space and the Moon’s direction…'
     $('#spotRetry').hidden = true
@@ -921,27 +963,29 @@ const MoonSpots = (() => {
         if (!current()) return
         const pool = scored(list, data, h.t)
         const picks = winners(pool)
+        compareSpots(pool, picks)
         $('#spotCards').innerHTML = picks.map(card).join('')
+        $('#spotCards').querySelectorAll('[data-explain]').forEach((button) => {
+          const p = picks[Number(button.dataset.explain)]
+          button.onclick = () => modal('Moon viewing score', moonBreakdown(p.sample, p.name))
+        })
         void SpotAccess.enrich(picks, current, $('#spotCards'))
-        const missing = pool.some((p) => p.score == null)
-        $('#spotState').textContent =
-          !list.length
-            ? area.coverage.length
-              ? 'No suitable spot after checking nearby obstructions. Try another location or hour.'
-              : 'Nearby map data unavailable. Retry to check again.'
-            : !picks.length
-              ? 'None of the nearby candidates scored above 60 at this hour. Try a different time.'
-              : (picks.length < 3
-                  ? 'Only ' +
-                    picks.length +
-                    ' nearby ' +
-                    (picks.length === 1 ? 'candidate' : 'candidates') +
-                    ' found. '
-                  : '') +
-                (missing
-                  ? 'Some forecasts are unavailable. Unscored spots appear last.'
-                  : '')
-        $('#spotRetry').hidden = picks.length === 3 && !missing
+        const missing = pool.filter((p) => p.score == null).length
+        const notes = []
+        if (!list.length) {
+          notes.push(area.coverage.length
+            ? 'No suitable spot in this radius. Try a wider radius or another hour.'
+            : 'Nearby map data unavailable. Retry to check again.')
+        } else if (missing === list.length) {
+          notes.push('No local forecasts available for this hour. Unable to rank spots.')
+        } else {
+          if (!picks.length) notes.push('No available score above 60. Try a different hour.')
+          else if (picks.length < 3)
+            notes.push(picks.length === 1 ? 'One distinct destination scored above 60.' : 'Two distinct destinations scored above 60.')
+          if (missing) notes.push(missing + (missing === 1 ? ' forecast missing.' : ' forecasts missing.'))
+        }
+        $('#spotState').textContent = notes.join(' ')
+        $('#spotRetry').hidden = list.length > 0 && !missing && area.coverage.length > 0
       })
       .catch(() => {
         if (!current()) return
@@ -951,6 +995,7 @@ const MoonSpots = (() => {
       })
   }
   return {
+    clearForecasts: () => weatherCache.clear(),
     metres,
     outerTiles,
     loadLights,
