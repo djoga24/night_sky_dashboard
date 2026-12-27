@@ -201,32 +201,21 @@
                 Shown for a selected Moon score above 60. We compare distance,
                 street access, viewpoint type, the Moon’s height and direction,
                 and local forecasts. Where detailed map data is available, we
-                sample up to 180 m toward the Moon for water, open land, trees
+                sample up to 180 m toward the Moon for water, open land
                 and buildings. This assumes level ground and approximate
                 heights. It cannot verify terrain, every obstruction, closures
                 or public access.
               </p>
               <p>
-                We exclude pins where mapped trees appear to block the Moon and
-                lower the rank when branches could intrude nearby. We check the
-                Moon’s exact bearing and six directions within 12° of it. Mapped
-                woods use an assumed height of 15 m. Around Ottawa we also send
-                shortlisted viewing pins to the
-                <a
-                  href="https://maps.ottawa.ca/arcgis/rest/services/Forestry/MapServer/0"
-                  target="_blank"
-                  rel="noopener"
-                  >City tree inventory</a
-                >. Trunk diameter gives a rough estimate of tree height (5–18 m)
-                and crown radius (1.5–5 m). Trees may be unmapped, especially on
-                private land. Foliage and tree growth vary with time.
+                Tree cover does not affect the ranking. Branches may frame
+                the Moon or obscure it, so check the view when you arrive.
               </p>
               <p>
                 We request forecasts for up to 65 eligible spots. The highest
                 Moon score appears first. For equal scores, fewer clouds win.
                 If cloud cover also matches, we use sightline
-                (25 points), tree clearance (15), darkness (10), sparse
-                development (2) and proximity (5). Unscored spots appear last.
+                (25 points), darkness (10), sparse
+                development (5) and proximity (5). Unscored spots appear last.
                 Darkness is estimated from
                 <a
                   href="https://earthobservatory.nasa.gov/features/NightLights"
@@ -559,8 +548,8 @@
     <script src="planner.js"></script>
     <script src="moon-tiles.js"></script>
     <script src="ottawa-parks.js"></script>
-    <script src="access.js?v=radius1"></script>
-    <script src="spots.js?v=cloud1"></script>
+    <script src="access.js?v=photo1"></script>
+    <script src="spots.js?v=photo1"></script>
     <script src="explore.js"></script>
   </body>
 </html>
