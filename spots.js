@@ -96,6 +96,11 @@ const MoonSpots = (() => {
           continue
         }
         if (key === 'transportation') {
+          if (['motorway', 'trunk', 'primary', 'secondary'].includes(c)) {
+            for (const line of f.loadGeometry())
+              for (let j = 1; j < line.length; j++)
+                (area.roads ??= []).push([point(line[j - 1]), point(line[j])])
+          }
           if (
             c !== 'path' ||
             !['footway', 'pedestrian'].includes(sub) ||
@@ -172,7 +177,7 @@ const MoonSpots = (() => {
           const a = point(line[Math.floor((line.length - 1) / 2)]),
             b = point(line[Math.floor(line.length / 2)])
           const pos = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
-          if (range(pos, zero) > 15000) continue
+          if (range(pos, zero) > (area.limit || 15000) * 1.05) continue
           area.sites.push({ ...area.coords.reverse(pos), ...pos, name, kind })
           continue
         }
@@ -326,7 +331,7 @@ const MoonSpots = (() => {
     if (!pts.length) return null
     const geometry = JSON.stringify({ points: pts })
     // Above 13 degrees even a tall estimated crown clears the ray within 100 m.
-    const radius = list.every(p => p.moon?.altitude >= 13) ? 100 : 180
+    const radius = list.every((p) => p.moon?.altitude >= 13) ? 100 : 180
     const key = radius + geometry
     const cache = (area.inventory ??= new Map())
     if (cache.has(key)) return cache.get(key)
@@ -462,6 +467,249 @@ const MoonSpots = (() => {
       partial: inventoryData?.complete === false,
     }
   }
+  const radii = [5, 10, 20, 40]
+  let radius = radii.includes(read('moonRadius', 10))
+    ? read('moonRadius', 10)
+    : 10
+  const clamp01 = (x) => Math.max(0, Math.min(1, x))
+  function metres(a, b) {
+    const h =
+      Math.sin(((a.lat - b.lat) * RAD) / 2) ** 2 +
+      Math.cos(a.lat * RAD) *
+        Math.cos(b.lat * RAD) *
+        Math.sin(((a.lon - b.lon) * RAD) / 2) ** 2
+    return 12742000 * Math.asin(Math.sqrt(clamp01(h)))
+  }
+  function labelRadius(km) {
+    return prefs.imperial ? (km / 1.609344).toFixed(1) + ' mi' : km + ' km'
+  }
+  function configureRadius() {
+    const input = $('#moonRadius')
+    if (!input) return
+    function show(km) {
+      $('#radiusValue').textContent = labelRadius(km)
+      input.setAttribute('aria-valuetext', labelRadius(km))
+    }
+    input.value = radii.indexOf(radius)
+    show(radius)
+    const options = $('#radiusSteps')
+    options.replaceChildren()
+    for (const [i, km] of radii.entries()) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.textContent = labelRadius(km)
+      b.setAttribute('aria-pressed', String(km === radius))
+      b.onclick = () => {
+        input.value = i
+        input.onchange()
+      }
+      options.append(b)
+    }
+    input.oninput = () => show(radii[input.value])
+    input.onchange = () => {
+      radius = radii[input.value]
+      save('moonRadius', radius)
+      update(hours[index])
+    }
+  }
+  // NASA's rendered Black Marble mosaic is a relative brightness proxy.
+  const lightCache = new Map()
+  async function loadLights(area, signal) {
+    const f = frame(area.origin, 8)
+    const pixels = new Map()
+    area.darkness = (p) => {
+      const q = f.project(p.lat, p.lon)
+      const tile = f.tiles.find(
+        (t) =>
+          q.x >= t.left &&
+          q.x < t.left + t.scale &&
+          q.y <= t.top &&
+          q.y > t.top - t.scale,
+      )
+      const data = pixels.get(tile)
+      if (!data) return null
+      const x = Math.floor(((q.x - tile.left) * 256) / tile.scale),
+        y = Math.floor(((tile.top - q.y) * 256) / tile.scale)
+      let sum = 0,
+        n = 0
+      for (let i = Math.max(0, x - 2); i <= Math.min(x + 2, 255); i++)
+        for (let j = Math.max(0, y - 2); j <= Math.min(y + 2, 255); j++) {
+          const k = (j * 256 + i) * 4
+          if (!data[k + 3]) continue
+          const w = 1 / (1 + (x - i) ** 2 + (y - j) ** 2)
+          sum += w * (data[k] * 0.3 + data[k + 1] * 0.6 + data[k + 2] * 0.1)
+          n += w
+        }
+      return n ? clamp01((245 - sum / n) / 225) : null
+    }
+    await Promise.allSettled(
+      f.tiles
+        .filter(
+          (t) =>
+            Math.hypot(
+              Math.max(0, t.left, -t.left - t.scale),
+              Math.max(0, -t.top, t.top - t.scale),
+            ) <
+            area.limit * 1.05,
+        )
+        .map(async (t) => {
+          const key = t.y + '/' + t.tx
+          if (!lightCache.has(key)) {
+            const url =
+              'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/8/' +
+              key +
+              '.png'
+            const r = await fetch(url, {
+              signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
+            })
+            if (!r.ok) return
+            const image = await createImageBitmap(await r.blob())
+            const canvas = document.createElement('canvas')
+            canvas.width = canvas.height = 256
+            const ctx = canvas.getContext('2d')
+            ctx.drawImage(image, 0, 0, 256, 256)
+            image.close()
+            if (lightCache.size >= 16)
+              lightCache.delete(lightCache.keys().next().value)
+            lightCache.set(key, ctx.getImageData(0, 0, 256, 256).data)
+          }
+          pixels.set(t, lightCache.get(key))
+        }),
+    )
+  }
+  // Spend the extra map requests on distinct outlying places, never on alternate park pins.
+  function outerTiles(area, initial) {
+    const { coords, origin, limit } = area
+    const choices = []
+    for (const [, , lat, lon] of ottawaParks) {
+      if (Math.abs(lat - origin.lat) > 0.5 || Math.abs(lon - origin.lon) > 0.8)
+        continue
+      const q = { lat, lon, ...coords.project(lat, lon) }
+      if (metres(q, origin) <= limit) choices.push(q)
+    }
+    const municipal = choices.length > 10
+    if (!municipal) {
+      for (let i = 0; i < 24; i++) {
+        const a = (i * Math.PI) / 12,
+          d = limit * (i % 2 ? 0.85 : 0.56)
+        const q = { x: d * Math.cos(a), y: d * Math.sin(a) }
+        choices.push({ ...q, ...coords.reverse(q) })
+      }
+    }
+    for (const q of choices) {
+      const dark = area.darkness(q)
+      q.priority = municipal
+        ? (dark ?? 0.35)
+        : dark == null
+          ? 0.35
+          : 1 - Math.abs(dark - 0.68)
+      q.priority -= (0.2 * range(q, zero)) / limit
+    }
+    const result = [],
+      seen = new Set(initial.map((t) => t.tx + '/' + t.y))
+    const base = coords.tiles[0]
+    for (const q of choices.sort((a, b) => b.priority - a.priority)) {
+      if (result.some((t) => range(t.center, q) < limit * 0.19)) continue
+      const dx = Math.floor((q.x - base.left) / base.scale),
+        dy = Math.floor((base.top - q.y) / base.scale)
+      const t = {
+        ...base,
+        tx: (base.tx + dx + 16384) % 16384,
+        x: base.x + dx,
+        y: base.y + dy,
+        left: base.left + dx * base.scale,
+        top: base.top - dy * base.scale,
+        center: q,
+      }
+      const key = t.tx + '/' + t.y
+      if (seen.has(key) || t.y < 0 || t.y >= 16384) continue
+      seen.add(key)
+      result.push(t)
+      if (result.length === 6) break
+    }
+    return result
+  }
+  function surroundings(p, area) {
+    const dark = area.darkness?.(p) ?? null
+    // Count mapped buildings and major road segments within 300 m.
+    const covered = area.coverage.some(
+      (t) =>
+        p.x >= t.left &&
+        p.x <= t.left + t.scale &&
+        p.y <= t.top &&
+        p.y >= t.top - t.scale,
+    )
+    if (!covered) return { dark, rural: null }
+    let density = 0
+    for (const s of area.shapes) {
+      if (
+        s.type !== 'building' ||
+        s.l > p.x + 300 ||
+        s.r < p.x - 300 ||
+        s.u < p.y - 300 ||
+        s.b > p.y + 300
+      )
+        continue
+      const d = Math.hypot(
+        Math.max(0, s.l - p.x, p.x - s.r),
+        Math.max(0, s.b - p.y, p.y - s.u),
+      )
+      if (d < 300)
+        density +=
+          (1 - d / 300) * Math.min(8, 1 + ((s.r - s.l) * (s.u - s.b)) / 900)
+    }
+    for (const [a, b] of area.roads || []) {
+      if (
+        (a.x > p.x + 300 && b.x > p.x + 300) ||
+        (a.x < p.x - 300 && b.x < p.x - 300) ||
+        (a.y > p.y + 300 && b.y > p.y + 300) ||
+        (a.y < p.y - 300 && b.y < p.y - 300)
+      )
+        continue
+      const dx = b.x - a.x,
+        dy = b.y - a.y
+      const u = clamp01(
+        ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1),
+      )
+      const d = Math.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy)
+      if (d < 300)
+        density += (Math.min(300, Math.hypot(dx, dy)) * (1 - d / 300)) / 20
+    }
+    return { dark, rural: 1 / (1 + density / 15) }
+  }
+  function settingLabel(p) {
+    const light =
+      p.dark == null
+        ? 'Light data unavailable'
+        : p.dark >= 0.65
+          ? 'Darker skies'
+          : p.dark >= 0.35
+            ? 'Moderate lighting'
+            : 'Brighter skies'
+    const land =
+      p.rural == null
+        ? 'Limited map detail'
+        : p.rural >= 0.65
+          ? 'Sparse development'
+          : p.rural >= 0.35
+            ? 'Mixed surroundings'
+            : 'Built-up area'
+    return (
+      '<div style="color:#c6bcff;font-size:13px;font-weight:600">' +
+      light +
+      ' · ' +
+      land +
+      '</div>'
+    )
+  }
+  function treePoints(view) {
+    return Math.max(
+      0,
+      (view.checked >= 20 || view.canopy.local ? 15 : 6) -
+        view.canopy.edges * 2 -
+        (view.canopy.near ? 4 : 0),
+    )
+  }
   function eligible(area, t, location) {
     const time = new Intl.DateTimeFormat('en-US', {
       timeZone: location.tz,
@@ -482,7 +730,12 @@ const MoonSpots = (() => {
               : p.reference
                 ? 0
                 : 1
-    for (const p of [...area.sites].sort(
+    const pool = area.sites.filter(
+      (p) => !area.limit || metres(p, location) <= area.limit,
+    )
+    for (const p of pool) p.identity = (p.reference || p.name).toLowerCase()
+    const names = new Set()
+    for (const p of pool.sort(
       (a, b) => priority(b) - priority(a) || range(a, zero) - range(b, zero),
     )) {
       const ottawa =
@@ -498,22 +751,42 @@ const MoonSpots = (() => {
       )
         continue
       if (
+        names.has(p.identity) ||
         seen.some(
           (other) =>
-            (other.reference || other.name).toLowerCase() ===
-              (p.reference || p.name).toLowerCase() || range(p, other) < 150,
+            p.x > other.x - 150 && p.x < other.x + 150 && range(p, other) < 150,
         )
       )
         continue
+      names.add(p.identity)
       seen.push({ ...p, late })
-      if (seen.length >= 65) break
     }
-    return seen
+    if (!area.limit) return seen
+    for (const p of seen) {
+      p.dist = metres(p, location)
+      p.dark = area.darkness?.(p) ?? null
+      p.covered = area.coverage.some(
+        (t) =>
+          p.x >= t.left &&
+          p.x <= t.left + t.scale &&
+          p.y <= t.top &&
+          p.y >= t.top - t.scale,
+      )
+      p.pre =
+        (p.dark ?? 0.2) * 20 +
+        (p.covered ? 18 : 0) +
+        priority(p) -
+        (5 * p.dist) / area.limit
+    }
+    const nearest = [...seen].sort((a, b) => a.dist - b.dist).slice(0, 12)
+    return [
+      ...new Set([...nearest, ...seen.sort((a, b) => b.pre - a.pre)]),
+    ].slice(0, 65)
   }
   function shortlist(area, h, location) {
     const ranked = []
     for (const p of eligible(area, h.t, location).slice(0, 65)) {
-      const dist = range(p, zero)
+      const dist = p.dist ?? range(p, zero)
       const moon = horizontal('Moon', h.t, new A.Observer(p.lat, p.lon, 0))
       if (moon.altitude < 5) continue
       const view = survey(p, moon, area)
@@ -525,36 +798,21 @@ const MoonSpots = (() => {
         )
       )
         continue
-      const openness = Math.min(18, (view.water + view.field) * 1.1)
-      const base =
-        {
-          Footbridge: 18,
-          Viewpoint: 14,
-          Beach: 10,
-          Square: 8,
-          Park: p.late ? -9 : 5,
-          Walkway: p.late ? 11 : 2,
-        }[p.kind] +
-        (p.local ? 5 : 0) +
-        (p.access?.type === 'civic'
-          ? 13
-          : p.access?.type === 'entrance'
-            ? 9
-            : p.access
-              ? 2
-              : -7) -
-        (p.reference && p.kind === 'Footbridge' ? 5 : 0)
+      const { dark, rural } = surroundings(p, area)
+      const open = clamp01((view.water + view.field) / 14)
+      const access = p.access ? (p.access.type === 'junction' ? 2 : 4) : 0
+      const sight =
+        clamp01(moon.altitude / 45) * 5 +
+        open * 9 +
+        (7 * view.checked) / 27 +
+        access
       const merit =
-        base -
-        (p.access?.metres || 0) / 75 +
-        openness +
-        (view.checked >= 20 ? 4 : 0) -
-        view.blocked * 8 -
-        view.canopy.edges * 2 -
-        (view.canopy.near ? 4 : 0) -
-        (view.checked < 27 ? 6 : 0) -
-        7 * Math.log1p(dist / 1000)
-      ranked.push({ ...p, dist, view, merit, moon })
+        Math.max(0, sight - view.blocked * 4) +
+        treePoints(view) +
+        20 * (dark ?? 0.2) +
+        10 * (rural ?? 0.15) +
+        5 * clamp01(1 - dist / (area.limit || 10000))
+      ranked.push({ ...p, dist, view, merit, moon, dark, rural })
     }
     return ranked
       .sort((a, b) => b.merit - a.merit || a.dist - b.dist)
@@ -572,15 +830,14 @@ const MoonSpots = (() => {
           ...p,
           cloud: h?.cloud ?? null,
           score,
-          rank: p.merit + (score == null ? -12 : (score - 60) * 0.55),
+          rank:
+            p.merit + (score == null ? -12 : 25 * clamp01((score - 60) / 40)),
         }
       })
       .filter((p) => p.score == null || p.score > 60)
       .sort(
         (a, b) =>
-          Number(a.score == null) - Number(b.score == null) ||
-          Number(!a.access) - Number(!b.access) ||
-          b.rank - a.rank,
+          Number(a.score == null) - Number(b.score == null) || b.rank - a.rank,
       )
       .filter(
         (p, i, all) =>
@@ -615,6 +872,9 @@ const MoonSpots = (() => {
   }
   async function discover(location, signal) {
     const area = candidates(location)
+    area.origin = location
+    area.limit = radius * 1000
+    const lights = loadLights(area, signal)
     if (Math.abs(location.lat) > 85) return area
     try {
       const url = await sourceURL()
@@ -634,10 +894,17 @@ const MoonSpots = (() => {
           }),
         )
       }
-      await batch(area.coords.tiles.slice(0, 4))
+      const initial = area.coords.tiles.slice(0, 4)
+      const nearby = batch(initial)
+      await lights
+      await Promise.all([
+        nearby,
+        signal.aborted ? null : batch(outerTiles(area, initial)),
+      ])
       if (!signal.aborted && area.sites.filter((p) => !p.local).length < 6)
         await batch(frame(location, 12).tiles.slice(0, 4))
     } catch {}
+    await lights
     if (!signal.aborted) SpotAccess.assign(area, location)
     return area
   }
@@ -696,6 +963,7 @@ const MoonSpots = (() => {
       '° · ' +
       Math.round(p.moon.altitude) +
       '° up</div>' +
+      settingLabel(p) +
       treeNote(p.view) +
       '<p>' +
       reason(p) +
@@ -718,23 +986,29 @@ const MoonSpots = (() => {
     }
     const loc = { ...site },
       key = placeKey(loc)
-    const id = [key, h.t, forecastTime, prefs.imperial, prefs.military].join(
-      '/',
-    )
+    const searchKey = key + '@' + radius
+    const id = [
+      searchKey,
+      h.t,
+      forecastTime,
+      prefs.imperial,
+      prefs.military,
+    ].join('/')
     if (!force && displayKey === id && !panel.hidden) return
     displayKey = id
     const token = ++lastToken
     panel.hidden = false
+    configureRadius()
     $('#spotWhen').textContent =
       loc.name + ' · ' + dateText(h.t) + ' · ' + timeLabel(h.t)
     $('#spotCards').replaceChildren()
     $('#spotState').textContent =
-      'Checking nearby places and the Moon’s direction…'
+      'Checking night lights, open space and the Moon’s direction…'
     $('#spotRetry').hidden = true
-    if (force || areaKey !== key || !areaJob) {
+    if (force || areaKey !== searchKey || !areaJob) {
       controller?.abort()
       controller = new AbortController()
-      areaKey = key
+      areaKey = searchKey
       areaJob = discover(loc, controller.signal)
     }
     const current = () =>
@@ -786,9 +1060,7 @@ const MoonSpots = (() => {
             for (const [i, p] of list.entries()) {
               const view = survey(p, p.moon, area, city)
               if (view.blocked >= 2) continue
-              p.merit -=
-                2 * (view.canopy.edges - p.view.canopy.edges) +
-                (view.canopy.near && !p.view.canopy.near ? 4 : 0)
+              p.merit += treePoints(view) - treePoints(p.view)
               p.view = view
               kept.push(p)
               forecasts.push(data?.[i])
@@ -828,6 +1100,11 @@ const MoonSpots = (() => {
       })
   }
   return {
+    metres,
+    outerTiles,
+    loadLights,
+    surroundings,
+    discover,
     active,
     frame,
     readTile,
