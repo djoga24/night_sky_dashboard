@@ -2310,3 +2310,115 @@ button:disabled {
     min-height: 2.9em;
   }
 }
+
+/* Expandable Moon forecast comparison */
+#spotComparison {
+  margin-top: 16px;
+  border: 1px solid #353b56;
+  background: #101426;
+  border-radius: 14px;
+  overflow: hidden;
+}
+#spotComparison summary {
+  color: #cfc2ff;
+  cursor: pointer;
+  padding: 13px 16px;
+  font-size: 14px;
+  font-weight: 700;
+}
+#spotComparison summary:hover { background: #21253c; }
+#spotComparison summary:focus-visible { outline-offset: -4px; }
+#comparisonCount { margin-left: 6px; }
+.rankTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 4px 16px;
+  font-weight: 600;
+  font-size: 14px;
+}
+#spotFilter {
+  margin: 0;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 430px;
+  padding: 10px 12px;
+  background: #0b0e1b;
+  font-size: 16px;
+}
+#rankHelp {
+  margin: 6px 16px 14px;
+  color: #b9c2da;
+  font-size: 13px;
+  line-height: 1.55;
+}
+#rankScroll {
+  max-height: min(48vh, 400px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#rankScroll table {
+  border-spacing: 0;
+  width: 100%;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+#rankScroll :is(td, th) {
+  padding: 10px 12px;
+  border-top: 1px solid #2a314b;
+  text-align: right;
+  white-space: nowrap;
+}
+#rankScroll thead th {
+  position: sticky;
+  top: 0;
+  background: #21263e;
+  font-size: 12px;
+  color: #d8def1;
+}
+#rankScroll th:nth-child(2) {
+  text-align: left;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#rankScroll td:first-child { color: #adb8d2; }
+#rankScroll td[colspan] { text-align: left; white-space: normal; }
+#rankScroll small { display: block; color: #aeb8d1; font-weight: 500; margin-top: 3px; }
+#rankScroll a { color: #e3ddff; }
+#rankScroll a:hover { text-decoration: underline; }
+#rankScroll .rankPick { background: #1b2637; }
+#rankScroll .rankPick td:last-child { color: #94e6d3; font-weight: 800; }
+@media (max-width: 560px) {
+  #rankScroll :is(td, th) { padding: 9px 6px; font-size: 13px; }
+  #rankScroll thead th { font-size: 11px; }
+}
+.pickBottom .scoreHelp {
+  font-size: 13px;
+  padding: 6px 0;
+  min-height: 34px;
+}
+.scoreDetail {
+  margin: 14px 0;
+  background: #15192a;
+  border: 1px solid #373d55;
+  border-radius: 14px;
+  padding: 16px;
+}
+.scoreHead, .scoreStep > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.scoreHead span { font-weight: 700; overflow-wrap: anywhere; }
+.scoreHead small { display: block; color: #b3bcd5; font-weight: 500; }
+.scoreHead strong { font-size: 24px; color: #d1c3ff; }
+.scoreDetail p { color: #bac4de; font-size: 13px; }
+.scoreDetail p:last-child { margin-bottom: 0; }
+.scoreStep { font-size: 14px; margin: 15px 0; }
+.scoreStep small { color: #b3bcd5; font-size: 12px; }
+.scoreStep span { flex-shrink: 0; color: #ccc0fa; }
+.scoreTrack { height: 5px; border-radius: 8px; background: #31374f; margin-top: 6px; }
+.scoreTrack i { border-radius: inherit; height: 100%; background: #b7a5ff; }
