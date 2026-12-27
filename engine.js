@@ -159,7 +159,8 @@ function quality(h) {
         clamp(h.light / 0.08)
       : darkness * (1 - 0.35 * moonlight)
   // Treat cloud as a constraint. Full overcast cannot earn clear-air points.
-  const clear = clamp(1 - h.cloud / 100)
+  const clearFraction = clamp(1 - h.cloud / 100)
+  const clear = prefs.target === 'Moon' ? clearFraction ** 1.5 : clearFraction
   const visibility = Number.isFinite(h.vis) ? clamp(h.vis / 15000) : 0.5
   const dryness = Number.isFinite(h.humidity)
     ? clamp((100 - h.humidity) / 45)
