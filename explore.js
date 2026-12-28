@@ -181,11 +181,20 @@ $('#loc').onclick = () => {
   }
 }
 let map, marker
+let mapBand = 'cloud'
+const bandName = { cloud: 'Total', low: 'Low', mid: 'Mid', high: 'High' }
 function mapPage() {
   if (!map) initCloudMap()
   map.invalidateSize()
   const h = hours[index]
   comparePlaces(h)
+  all('[data-band]').forEach(button => {
+    const key = button.dataset.band
+    button.setAttribute('aria-pressed', String(key === mapBand))
+    button.querySelector('b').textContent = measure(h, key)
+  })
+  if ($('#layerCaption')) $('#layerCaption').textContent = 'Hourly coverage at ' + site.name +
+    ' · Map shows ' + bandName[mapBand].toLowerCase() + ' cloud cover'
   $('#cloudTime').textContent =
     dateText(h.t) + ' · ' + clock(h.t) + ' ' + shortZone(h.t)
   const ticks = $('#mapTicks')
@@ -226,6 +235,12 @@ function mapPage() {
   updateClouds()
 }
 function initCloudMap() {
+  all('[data-band]').forEach(button => {
+    button.onclick = () => {
+      mapBand = button.dataset.band
+      mapPage()
+    }
+  })
   map = L.map('world', {
     minZoom: 4,
     maxZoom: 11,
@@ -296,6 +311,7 @@ function initCloudMap() {
     comparison = null
     comparePlaces(hours[index], true)
     updateClouds(true)
+    refresh(true)
   }
 }
 let cloudLayer, cloudPins, activeGrid, cloudDelay, controller, requestedKey
@@ -304,6 +320,7 @@ function updateClouds(force = false) {
   const { x: w, y: h } = map.getSize()
   if (!w || !h) return
   const key = [
+    'layers-v1',
     map.getZoom(),
     map.getPixelBounds().min.x,
     map.getPixelBounds().min.y,
@@ -312,7 +329,7 @@ function updateClouds(force = false) {
   ].join('/')
   if (!force && requestedKey === key) return
   const grid = grids.get(key)
-  if (!force && grid && Date.now() - grid.loaded < 1800000) {
+  if (!force && grid && (Date.now() - grid.loaded < 1800000 || (grid.retryAfter > Date.now() && Date.now() - grid.loaded < DAY))) {
     clearTimeout(cloudDelay)
     if (requestedKey !== key) controller?.abort()
     requestedKey = null
@@ -374,7 +391,7 @@ function updateClouds(force = false) {
         points.map((p) => p.lat.toFixed(3)).join(',') +
         '&longitude=' +
         points.map((p) => p.wrap().lng.toFixed(3)).join(',') +
-        '&hourly=cloud_cover&timeformat=unixtime&forecast_days=9&past_days=2'
+        '&hourly=' + cloudQuery + '&timeformat=unixtime&forecast_days=9&past_days=2'
       const results = await getJSON(url, signal)
       if (
         !Array.isArray(results) ||
@@ -388,7 +405,7 @@ function updateClouds(force = false) {
         key,
         loaded: entry.loaded,
         results: results.map(({ hourly }) => ({
-          hourly: { time: [hourly.time[0]], cloud_cover: hourly.cloud_cover },
+          hourly: { ...hourly, time: [hourly.time[0]] },
         })),
       })
       grids.set(key, entry)
@@ -405,6 +422,7 @@ function updateClouds(force = false) {
         console.warn('Map request failed', error.message)
         if (backup && Date.now() - backup.loaded < DAY) {
           backup.cached = true
+          backup.retryAfter = Date.now() + 60000
           grids.set(key, backup)
           paintClouds(backup)
         } else
@@ -426,7 +444,8 @@ function paintClouds(grid) {
   $('#playForecast').disabled = false
   $('#reloadMap').disabled = false
   const t = hours[index].t
-  if (activeGrid === grid && grid.t === t) return
+  if (activeGrid === grid && grid.t === t && grid.band === mapBand &&
+      grid.site === site && grid.military === prefs.military) return
   const pinned = map._atlasPoint
   map.closePopup()
   cloudLayer?.remove()
@@ -434,15 +453,18 @@ function paintClouds(grid) {
   cloudPins.clearLayers()
   activeGrid = grid
   grid.t = t
+  grid.band = mapBand
+  grid.site = site
+  grid.military = prefs.military
   const { cols, rows, points, bounds } = grid
-  const values = (grid.values = cloudValues(grid.results, t))
+  const values = (grid.values = cloudValues(grid.results, t, mapBand))
   const ordered = values
     .map((v, i) => ({ v, i }))
     .filter((p) => p.v != null)
     .sort((a, b) => a.v - b.v)
   $('#extremes').replaceChildren()
   if (!ordered.length) {
-    $('#mapNote').textContent = 'No cloud data for this hour.'
+    $('#mapNote').textContent = 'No data for this layer at this hour. Try another layer or hour.'
     return
   }
   const canvas = document.createElement('canvas')
@@ -609,12 +631,12 @@ function showEstimate(pos, sampled) {
   const placeName = nearbyName(point)
   content.innerHTML =
     '<b>' +
-    (v == null ? 'No estimate' : Math.round(v) + '% cloud cover') +
+    (v == null ? 'No estimate' : Math.round(v) + '% ' + bandName[mapBand].toLowerCase() + ' cloud cover') +
     '</b>' +
     (placeName ? esc(placeName) + '<br>' : '') +
     dateText(hours[index].t) +
     ' · ' +
-    clock(hours[index].t) +
+    timeLabel(hours[index].t) +
     '<br>' +
     point.lat.toFixed(3) +
     '°, ' +
