@@ -335,9 +335,12 @@ function outlook(h) {
     '<button id="mapStat" title="View cloud map" class="stat">' +
     $('#metrics .stat').innerHTML +
     '</button>'
-  $('#mapStat').onclick = () => (location.hash = 'map')
+  $('#mapStat').onclick = () => {
+    mapBand = 'cloud'
+    location.hash = 'map'
+  }
   $('#status').innerHTML = weather
-    ? `<a href="https://open-meteo.com/" target="_blank">Open-Meteo</a> · ${source} · ${source === 'Cached' ? dateText(forecastTime) + ' ' : ''}${clock(forecastTime)}`
+    ? `<a href="https://open-meteo.com/" target="_blank">Open-Meteo</a> · ${busy ? 'Updating…' : Date.now() - forecastTime > 1800000 ? 'Older forecast' : source} · ${source === 'Cached' || Date.now() - forecastTime > 1800000 ? dateText(forecastTime) + ' ' : ''}${clock(forecastTime)}`
     : busy
       ? 'Updating…'
       : read('retryAfter', 0) > Date.now()
@@ -399,7 +402,7 @@ function plot() {
     setTime(start + n)
   }
   const values = subset.map((h) => h[key]).filter(Number.isFinite)
-  const percent = ['score', 'humidity', 'cloud'].includes(key)
+  const percent = ['score', 'humidity', ...Object.keys(cloudFields)].includes(key)
   const min = percent
       ? 0
       : key === 'altitude'
@@ -431,14 +434,15 @@ function plot() {
       )
       path = ''
     }
+    const cover = cloudFields[key] ? h[key] : h.cloud
     const glyph =
       (isPlanet() || prefs.target === 'Moon') && ['score', 'altitude'].includes(key) && h.altitude <= 0
         ? 'chevron-down'
-        : h.cloud == null
+        : cover == null
           ? 'circle-help'
-          : h.cloud > 70
+          : cover > 70
             ? 'cloud'
-            : (h.cloud > 25 ? 'cloud-' : '') + (h.sun > 0 ? 'sun' : 'moon')
+            : (cover > 25 ? 'cloud-' : '') + (h.sun > 0 ? 'sun' : 'moon')
     controls += `<button aria-pressed="${i + start === index}" aria-label="${dateText(h.t)}, ${timeLabel(h.t)}, ${measure(h, key)}" data-idx="${i + start}" class="${i + start === index ? 'chosen' : ''}" style="width:${100 / n}%;left:${(i * 100) / n}%"><span>${icon(glyph)}</span><b>${measure(h, key, true)}</b><span style="margin-top:auto">${prefs.military ? clock(h.t) : clock(h.t).replace(':00', '').replace(' ', ' ')}</span></button>`
   })
   const horizon =
@@ -462,7 +466,7 @@ function plot() {
 }
 $('#csv').onclick = () => {
   const lines = [
-    'utc,local_time,latitude,longitude,target,cloud_pct,temperature_c,humidity_pct,visibility_m,wind_kmh,moon_alt_deg,moon_az_deg,moon_illumination_pct,planet_alt_deg,planet_az_deg,score',
+    'utc,local_time,latitude,longitude,target,cloud_pct,temperature_c,humidity_pct,visibility_m,wind_kmh,moon_alt_deg,moon_az_deg,moon_illumination_pct,planet_alt_deg,planet_az_deg,score,low_cloud_pct,mid_cloud_pct,high_cloud_pct',
   ]
   for (const h of hours)
     lines.push(
@@ -483,6 +487,7 @@ $('#csv').onclick = () => {
         h.planet?.altitude.toFixed(2),
         h.planet?.azimuth.toFixed(2),
         h.score,
+        h.low, h.mid, h.high,
       ].join(','),
     )
   const a = document.createElement('a')
