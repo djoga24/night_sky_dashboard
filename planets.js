@@ -279,6 +279,7 @@ function planetView() {
   $('#planetMap').disabled = missing || t < first || t > hours.at(-1).t
   const mapIndex = forecastIndex(t)
   $('#planetMap').onclick = () => {
+    mapBand = 'cloud'
     index = mapIndex
     location.hash = 'map'
   }
@@ -314,12 +315,8 @@ function pickMinute(m) {
 $('#minute').oninput = (e) => pickMinute(+e.target.value)
 $('#backTen').onclick = () => pickMinute(+$('#minute').value - 10)
 $('#aheadTen').onclick = () => pickMinute(+$('#minute').value + 10)
-$('#custom').onclick = () =>
-  pickMinute(
-    planetMode === 'best'
-      ? +$('#minute').value
-      : (hours[index].t - first) / 60000,
-  )
+$('#custom').onclick = () => pickMinute(+$('#minute').value)
+
 $('#peak').onclick = () => {
   planetMode = 'best'
   planetView()
