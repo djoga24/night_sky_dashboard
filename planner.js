@@ -81,7 +81,7 @@ function drawTrack(track, t, best, missing) {
     '" stroke="#c4afff" stroke-width="2.6" fill="none"/>'
   hours.forEach((h, i) => {
     const unit = (right - left) / (hours.length - 1)
-    const centre = x(Math.round(h.t / HOUR) * HOUR)
+    const centre = x(h.t)
     const start = Math.max(left, centre - unit / 2),
       end = Math.min(right, centre + unit / 2)
     content +=
@@ -183,7 +183,12 @@ all('[data-target]').forEach(
       render()
     }),
 )
-$('#mapHour').onclick = () => (location.hash = 'map')
+$('#mapHour').onclick = () => {
+  const key = $('#metric').value
+  mapBand = cloudFields[key] ? key : 'cloud'
+  if (location.hash === '#map') mapPage()
+  else location.hash = 'map'
+}
 window.addEventListener('resize', () => {
   if (page === 'sky') planetView()
 })
@@ -275,11 +280,13 @@ async function comparePlaces(h, force = false) {
   const ordered = [...unique].sort((a, b) =>
     placeKey(a).localeCompare(placeKey(b)),
   )
-  const key = 'full-v2|' + ordered.map(placeKey).join('|')
+  const key = 'full-v3|' + ordered.map(placeKey).join('|')
   const box = $('#places')
   function show() {
     const rows = unique.map((p, i) => {
-      const forecast = comparison.data?.[ordered.indexOf(p)]?.hourly
+      const forecast = i === 0 && weather && forecastTime >= (comparison.original ?? comparison.ts)
+        ? weather
+        : comparison.data?.[ordered.indexOf(p)]?.hourly
       const distance = here.distanceTo([p.lat, p.lon])
       const label = i
         ? Math.round(distance / (prefs.imperial ? 1609.344 : 1000)) +
