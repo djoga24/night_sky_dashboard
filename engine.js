@@ -173,6 +173,13 @@ function quality(h) {
 }
 // Local hours can fall between UTC observations. The compact map cache
 // retains only the first timestamp, so use the hourly cadence for both forms.
+const cloudFields = {
+  cloud: 'cloud_cover',
+  low: 'cloud_cover_low',
+  mid: 'cloud_cover_mid',
+  high: 'cloud_cover_high',
+}
+const cloudQuery = Object.values(cloudFields).join(',')
 function forecastValue(hourly, field, t) {
   const start = hourly?.time?.[0]
   const values = hourly?.[field]
@@ -180,7 +187,7 @@ function forecastValue(hourly, field, t) {
   const position = (t / 1000 - start) / 3600
   const lo = Math.floor(position), hi = Math.ceil(position)
   if (lo < 0 || hi >= values.length) return null
-  const percentage = field === 'cloud_cover' || field === 'relative_humidity_2m'
+  const percentage = field.startsWith('cloud_cover') || field === 'relative_humidity_2m'
   for (const i of [lo, hi]) {
     if (hourly.time.length > 1 && hourly.time[i] !== start + i * 3600) return null
     const value = values[i]
@@ -202,7 +209,7 @@ function sampleHour(t, obs, hourly) {
   h.altitude = (h.planet || h.moon).altitude
   if (hourly?.time?.length) {
     for (let [key, col] of Object.entries({
-      cloud: 'cloud_cover',
+      ...cloudFields,
       temp: 'temperature_2m',
       humidity: 'relative_humidity_2m',
       wind: 'wind_speed_10m',
@@ -280,7 +287,7 @@ function measure(h, key, short = false) {
     unit = '°' + (short ? '' : prefs.imperial ? 'F' : 'C')
     places = 1
   }
-  if (key === 'cloud' || key === 'humidity') unit = '%'
+  if (cloudFields[key] || key === 'humidity') unit = '%'
   if (key === 'vis') {
     n /= prefs.imperial ? 1609.344 : 1000
     unit = short ? '' : prefs.imperial ? ' mi' : ' km'
@@ -292,16 +299,15 @@ function measure(h, key, short = false) {
   }
   return Number(n.toFixed(places)) + unit
 }
-const weatherFields =
-  'cloud_cover,temperature_2m,relative_humidity_2m,visibility,wind_speed_10m'
-function weatherURL(s) {
+const airFields = ',temperature_2m,relative_humidity_2m,visibility,wind_speed_10m'
+function weatherURL(s, layers = true) {
   return (
     'https://api.open-meteo.com/v1/forecast?latitude=' +
     s.lat +
     '&longitude=' +
     s.lon +
     '&hourly=' +
-    weatherFields +
+    (layers ? cloudQuery : cloudFields.cloud) + airFields +
     '&timeformat=unixtime&forecast_days=9&past_days=2'
   )
 }
@@ -339,7 +345,8 @@ async function refresh(force = false) {
     Array.isArray(data.cloud_cover) && data.cloud_cover.length === data.time.length &&
     data.cloud_cover.some(Number.isFinite)
   if (valid(cached?.data) && Date.now() - cached.ts < DAY) {
-    const recent = !force && Date.now() - cached.ts < 10 * 60000
+    const recent = !force && Date.now() - cached.ts < 10 * 60000 &&
+      Object.values(cloudFields).every(field => cached.data[field]?.length === cached.data.time.length)
     busy = !recent
     apply(cached.data, 'Cached', cached.ts)
     if (recent) return
@@ -381,8 +388,8 @@ function cloudAt(values, cols, rows, u, v) {
     b,
   )
 }
-function cloudValues(results, t) {
-  return results.map((row) => forecastValue(row?.hourly, 'cloud_cover', t))
+function cloudValues(results, t, key = 'cloud') {
+  return results.map((row) => forecastValue(row?.hourly, cloudFields[key] || cloudFields.cloud, t))
 }
 
 const mainPlanets = ['Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn']
@@ -504,9 +511,7 @@ function calendarText(p, place) {
 
 // A local sample can be offset from a UTC forecast by 15 or 30 minutes.
 function forecastIndex(t, samples = hours) {
-  const bucket = Math.round(t / HOUR)
-  const match = samples.findIndex((h) => Math.round(h.t / HOUR) === bucket)
-  return match < 0 ? nearestIndex(t, samples) : match
+  return nearestIndex(t, samples)
 }
 function viewingSpan(track, p, now, period = 'all') {
   const midnight = instant(Math.floor(localParts(track[0].t) / DAY) * DAY + DAY)
