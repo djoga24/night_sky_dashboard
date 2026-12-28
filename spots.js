@@ -717,7 +717,7 @@ const MoonSpots = (() => {
       const url = weatherURL({
         lat: group.map((p) => p.lat.toFixed(5)).join(','),
         lon: group.map((p) => p.lon.toFixed(5)).join(','),
-      })
+      }, false)
       const batch = getJSON(url).then((x) => {
         const rows = Array.isArray(x) ? x : [x]
         return rows.length === group.length ? rows : null
