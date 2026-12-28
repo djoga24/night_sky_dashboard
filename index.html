@@ -11,7 +11,7 @@
     />
     <link rel="icon" href="mark.svg" />
     <link rel="stylesheet" href="leaflet.css" />
-    <link rel="stylesheet" href="style.css?v=audit27" />
+    <link rel="stylesheet" href="style.css?v=layers28" />
     <style>
       .radiusControl {
         display: flex;
@@ -317,6 +317,9 @@
                 ><select id="metric" aria-label="Forecast metric">
                   <option value="temp">Temperature</option>
                   <option value="cloud" selected>Cloud cover</option>
+                  <option value="low">Low clouds</option>
+                  <option value="mid">Mid clouds</option>
+                  <option value="high">High clouds</option>
                   <option value="score">Viewing quality</option>
                   <option value="altitude" hidden>Altitude</option>
                   <option value="humidity">Humidity</option>
@@ -470,6 +473,13 @@
               ><button class="btn" id="center">Recenter</button>
             </div>
           </div>
+          <div class="layerPicker" role="group" aria-label="Cloud layer">
+            <button data-band="cloud" aria-pressed="true">Total <b></b></button>
+            <button data-band="low" aria-pressed="false">Low <b></b></button>
+            <button data-band="mid" aria-pressed="false">Mid <b></b></button>
+            <button data-band="high" aria-pressed="false">High <b></b></button>
+          </div>
+          <p id="layerCaption"></p>
           <div class="row scrub">
             <button
               id="playForecast"
@@ -503,7 +513,7 @@
             <div class="scale">
               <div></div>
               <div class="row">
-                <span>0% Clear</span><span>50%</span><span>100% Overcast</span>
+                <span>0% covered</span><span>50%</span><span>100% covered</span>
               </div>
             </div>
             <label
@@ -516,8 +526,9 @@
           <p>
             Tap the map for an estimate. Colours blend hourly
             <a href="https://open-meteo.com/" target="_blank">Open-Meteo</a>
-            forecasts between sample points. Percentages show the fraction of
-            sky covered by clouds. Local conditions can vary.
+            forecasts between sample points. Layers can overlap, so their percentages
+            don’t add up to total cover. Cloud thickness isn’t measured.
+            Place comparisons and viewing scores use total cover.
           </p>
           <div id="mapCompare"><div id="places"></div></div>
         </article>
@@ -561,15 +572,15 @@
     <script src="leaflet.js"></script>
     <script src="icons.js"></script>
 
-    <script src="engine.js?v=audit27"></script>
-    <script src="app.js?v=audit27"></script>
+    <script src="engine.js?v=layers28"></script>
+    <script src="app.js?v=layers28"></script>
     <script src="cities.js"></script>
-    <script src="planets.js"></script>
-    <script src="planner.js"></script>
+    <script src="planets.js?v=layers28"></script>
+    <script src="planner.js?v=layers28"></script>
     <script src="moon-tiles.js"></script>
     <script src="ottawa-parks.js"></script>
     <script src="access.js?v=photo1"></script>
-    <script src="spots.js?v=audit27"></script>
-    <script src="explore.js?v=audit27"></script>
+    <script src="spots.js?v=layers28"></script>
+    <script src="explore.js?v=layers28"></script>
   </body>
 </html>
